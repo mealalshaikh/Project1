@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% include "accounting/_report_head.html" with subtitle="كما في "|add:end_s %}
+{% include "accounting/_period.html" %}
+<div class="card statement">
+<table>
+  {% include "accounting/_section.html" with sec=p.non_current_assets total_label="إجمالي الأصول غير المتداولة" %}
+  {% include "accounting/_section.html" with sec=p.current_assets total_label="إجمالي الأصول المتداولة" %}
+  <tr class="total"><td>إجمالي الأصول</td><td class="num">{{ p.total_assets|amount }}</td></tr>
+  {% include "accounting/_section.html" with sec=p.equity total_label="إجمالي حقوق الملكية" %}
+  {% include "accounting/_section.html" with sec=p.non_current_liabilities total_label="إجمالي المطلوبات غير المتداولة" %}
+  {% include "accounting/_section.html" with sec=p.current_liabilities total_label="إجمالي المطلوبات المتداولة" %}
+  <tr class="subtotal"><td>إجمالي المطلوبات</td><td class="num">{{ p.total_liabilities|amount }}</td></tr>
+  <tr class="total"><td>إجمالي حقوق الملكية والمطلوبات</td><td class="num">{{ equity_and_liabilities|amount }}</td></tr>
+</table>
+<p class="check {% if p.is_balanced %}ok{% else %}bad{% endif %}">{% if p.is_balanced %}القائمة متوازنة: الأصول = الخصوم + حقوق الملكية ✓{% else %}القائمة غير متوازنة ✗{% endif %}</p>
+<p class="hint">التاريخ المعتمد هو تاريخ «إلى». صافي ربح السنة حتى هذا التاريخ يظهر ضمن حقوق الملكية.</p>
+</div>
+{% endblock %}

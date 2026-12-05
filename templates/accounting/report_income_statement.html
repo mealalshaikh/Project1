@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% include "accounting/_report_head.html" with subtitle="للفترة من "|add:start_s|add:" إلى "|add:end_s %}
+{% include "accounting/_period.html" %}
+<div class="card statement">
+<table>
+  {% include "accounting/_section.html" with sec=s.revenue total_label="إجمالي الإيرادات" %}
+  {% include "accounting/_section.html" with sec=s.cost_of_revenue total_label="إجمالي تكلفة الإيرادات" %}
+  <tr class="total"><td>مجمل الربح</td><td class="num">{{ s.gross_profit|amount }}</td></tr>
+  {% for sec in extra_sections %}{% include "accounting/_section.html" with sec=sec total_label="الإجمالي" %}{% endfor %}
+  <tr class="total"><td>الربح التشغيلي</td><td class="num">{{ s.operating_profit|amount }}</td></tr>
+  {% include "accounting/_section.html" with sec=s.finance_costs %}
+  <tr class="subtotal"><td>الربح قبل الزكاة</td><td class="num">{{ s.profit_before_zakat|amount }}</td></tr>
+  {% include "accounting/_section.html" with sec=s.zakat %}
+  <tr class="total"><td>صافي ربح (خسارة) الفترة</td><td class="num">{{ s.net_profit|amount }}</td></tr>
+</table>
+</div>
+{% endblock %}

@@ -15,7 +15,9 @@ def nav_sections():
             if item["slug"] == "dashboard":
                 url = reverse("dashboard")
             elif item["ready"]:
-                url = reverse(item.get("url_name", item["slug"]))
+                from core.accounting_views import REPORTS
+                url = (reverse("report", args=[item["slug"]]) if item["slug"] in REPORTS
+                       else reverse(item.get("url_name", item["slug"])))
             else:
                 url = reverse("placeholder", args=[item["slug"]])
             items.append({**item, "url": url})
@@ -30,3 +32,15 @@ def sar(value):
         return f"{float(value):,.2f}"
     except (TypeError, ValueError):
         return value
+
+
+@register.filter
+def amount(value):
+    """تنسيق محاسبي: السالب بين قوسين، والصفر شرطة."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return value
+    if v == 0:
+        return "-"
+    return f"({abs(v):,.2f})" if v < 0 else f"{v:,.2f}"

@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}المصروفات{% endblock %}
+{% block content %}
+<h1>⇣ المصروفات اليومية والشهرية</h1>
+<p class="subtitle">سجّل المصروف مرة واحدة، والنظام يُنشئ القيد ويحتسب ضريبة المدخلات 15% عند الحاجة.</p>
+<form method="post" class="card">
+  <h2>تسجيل مصروف</h2>
+  {% include "accounting/_form.html" %}
+  <button class="btn" type="submit">حفظ المصروف</button>
+</form>
+
+<h2>ملخص الصرف من {{ start|date:"Y-m-d" }} إلى {{ end|date:"Y-m-d" }}</h2>
+<form method="get" class="card filters no-print">
+  <div class="field"><label>من</label><input type="date" name="start" value="{{ start|date:'Y-m-d' }}"></div>
+  <div class="field"><label>إلى</label><input type="date" name="end" value="{{ end|date:'Y-m-d' }}"></div>
+  <div class="field"><label>التجميع</label><select name="by"><option value="day" {% if by == "day" %}selected{% endif %}>يومي</option><option value="month" {% if by == "month" %}selected{% endif %}>شهري</option></select></div>
+  <button class="btn" type="submit">عرض</button>
+  <button class="btn btn-light" type="button" onclick="window.print()">طباعة</button>
+</form>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>{% if by == "month" %}الشهر{% else %}اليوم{% endif %}</th><th>البند</th><th class="num">المبلغ</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% for code, name, v in r.items %}<tr><td>{% if forloop.first %}{% if by == "month" %}{{ r.period|date:"Y-m" }}{% else %}{{ r.period|date:"Y-m-d" }}{% endif %}{% endif %}</td><td>{{ name }}</td><td class="num">{{ v|amount }}</td></tr>{% endfor %}
+    <tr class="subtotal"><td></td><td>إجمالي {% if by == "month" %}الشهر{% else %}اليوم{% endif %}</td><td class="num">{{ r.total|amount }}</td></tr>
+  {% empty %}<tr><td colspan="3" class="muted">لا مصروفات في هذه الفترة.</td></tr>{% endfor %}
+  </tbody>
+  <tfoot><tr><td></td><td>الإجمالي (قبل الضريبة)</td><td class="num">{{ grand_total|amount }}</td></tr></tfoot>
+</table>
+</div>
+{% endblock %}

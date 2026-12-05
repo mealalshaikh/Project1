@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% include "accounting/_report_head.html" with subtitle="للفترة من "|add:start_s|add:" إلى "|add:end_s %}
+{% include "accounting/_period.html" %}
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>الرمز</th><th>الحساب</th><th class="num">رصيد أول المدة</th><th class="num">حركة مدين</th><th class="num">حركة دائن</th><th class="num">رصيد مدين</th><th class="num">رصيد دائن</th></tr></thead>
+  <tbody>
+  {% for r in tb.rows %}<tr><td>{{ r.code }}</td><td><a href="{% url 'account_detail' r.code %}">{{ r.name_ar }}</a></td><td class="num">{{ r.opening|amount }}</td><td class="num">{{ r.period_debit|amount }}</td><td class="num">{{ r.period_credit|amount }}</td><td class="num">{{ r.closing_debit|amount }}</td><td class="num">{{ r.closing_credit|amount }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="muted">لا قيود مرحّلة حتى هذا التاريخ.</td></tr>{% endfor %}
+  </tbody>
+  <tfoot><tr><td></td><td>الإجمالي</td><td></td><td class="num">{{ tb.period_debit|amount }}</td><td class="num">{{ tb.period_credit|amount }}</td><td class="num">{{ tb.total_debit|amount }}</td><td class="num">{{ tb.total_credit|amount }}</td></tr></tfoot>
+</table>
+<p class="check {% if tb.is_balanced %}ok{% else %}bad{% endif %}">{% if tb.is_balanced %}الميزان متوازن ✓{% else %}الميزان غير متوازن ✗{% endif %}</p>
+</div>
+{% endblock %}

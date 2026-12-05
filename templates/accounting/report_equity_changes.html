@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% include "accounting/_report_head.html" with subtitle="للفترة من "|add:start_s|add:" إلى "|add:end_s %}
+{% include "accounting/_period.html" %}
+<div class="card table-wrap">
+<table>
+  <thead><tr><th></th>{% for c in columns %}<th class="num">{{ c }}</th>{% endfor %}<th class="num">الإجمالي</th></tr></thead>
+  <tbody>
+  {% for r in erows %}<tr class="{% if forloop.first or forloop.last %}subtotal{% endif %}"><td>{{ r.label }}</td>{% for v in r.cells %}<td class="num">{{ v|amount }}</td>{% endfor %}<td class="num">{{ r.total|amount }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

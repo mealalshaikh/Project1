@@ -1,0 +1,7 @@
+<form method="get" class="card filters no-print">
+  <div class="field"><label>{{ period.start.label }}</label><input type="date" name="start" value="{{ start|date:'Y-m-d' }}"></div>
+  <div class="field"><label>{{ period.end.label }}</label><input type="date" name="end" value="{{ end|date:'Y-m-d' }}"></div>
+  {% block extra %}{% endblock %}
+  <button class="btn" type="submit">عرض</button>
+  <button class="btn btn-light" type="button" onclick="window.print()">طباعة</button>
+</form>

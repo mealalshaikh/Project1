@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}رأس المال{% endblock %}
+{% block content %}
+<h1>◆ رأس المال وحقوق الملكية</h1>
+<p class="subtitle">إيداعات الشركاء في رأس المال، وأرصدة حقوق الملكية الحالية.</p>
+<div class="two-col">
+<form method="post" class="card">
+  <h2>تسجيل إيداع في رأس المال</h2>
+  {% include "accounting/_form.html" %}
+  <button class="btn" type="submit">حفظ الإيداع</button>
+</form>
+<div class="card">
+  <h2>أرصدة حقوق الملكية</h2>
+  <table>
+    {% for a, b in equity %}<tr><td><a href="{% url 'account_detail' a.code %}">{{ a.code }} {{ a.name_ar }}</a></td><td class="num">{{ b|amount }}</td></tr>{% endfor %}
+    <tfoot><tr><td>الإجمالي (قبل أرباح السنة الحالية)</td><td class="num">{{ equity_total|amount }}</td></tr></tfoot>
+  </table>
+</div>
+</div>
+{% if stmt %}
+<h2>حركة حساب رأس المال</h2>
+<div class="card table-wrap">{% include "accounting/_statement.html" %}</div>
+{% endif %}
+{% endblock %}
