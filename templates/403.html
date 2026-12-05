@@ -1,0 +1,9 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><title>غير مصرّح</title><link rel="stylesheet" href="{% static 'css/app.css' %}"></head>
+<body><div class="auth-page"><div class="auth-box"><div class="card">
+  <h1>غير مصرّح</h1>
+  <p class="subtitle">هذا النظام مخصص لموظف المحاسبة. تواصل مع مدير النظام لإضافة حسابك لمجموعة «محاسب».</p>
+  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn" type="submit">تسجيل الخروج</button></form>
+</div></div></div></body>
+</html>

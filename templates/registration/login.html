@@ -1,0 +1,40 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تسجيل الدخول | {{ COMPANY.name }}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+<div class="auth-page">
+  <div class="auth-box">
+    <div class="brand">
+      <strong>{{ COMPANY.name }}</strong>
+      <span class="subtitle">النظام المالي والمحاسبي</span>
+    </div>
+    <div class="card">
+      {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors|join:" " }}</div>
+      {% endif %}
+      {% if next and user.is_authenticated %}
+        <div class="alert alert-info">ليس لحسابك صلاحية الوصول لهذه الصفحة.</div>
+      {% endif %}
+      <form method="post">
+        {% csrf_token %}
+        <div class="field">
+          <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+          {{ form.username }}
+        </div>
+        <div class="field">
+          <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+          {{ form.password }}
+        </div>
+        <input type="hidden" name="next" value="{{ next }}">
+        <button type="submit" class="btn">دخول</button>
+      </form>
+    </div>
+  </div>
+</div>
+</body>
+</html>
