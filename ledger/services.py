@@ -40,6 +40,10 @@ PETTY_CASH = "1102"
 BANK = "1110"
 SAVINGS_BANK = "1120"
 INPUT_VAT = "1160"
+OUTPUT_VAT = "2120"
+SUPPLIER_ADVANCES = "1155"
+PREPAID = "1150"
+OWNER_CURRENT = "3500"
 CAPITAL = "3100"
 CONTRACTUAL_RESERVE = "3300"
 RETAINED_EARNINGS = "3400"
@@ -320,6 +324,15 @@ def record_expense(date, expense_account, amount, *, paid_from=CASH, vat_inclusi
             vat = amount - net
         else:
             net, vat = amount, money(amount * VAT_RATE)
+    elif vat_category == VatCategory.REVERSE_CHARGE:
+        # خدمة من مورد غير مقيم: تُدفع بلا ضريبة، والمنشأة تحتسبها مخرجات ومدخلات معاً (أثرها الصافي صفر)
+        net, vat = amount, money(amount * VAT_RATE)
+        return create_entry(date, description or account.name_ar, [
+            Line(account, debit=net, vat_category=vat_category),
+            Line(INPUT_VAT, debit=vat),
+            Line(paid_from, credit=net),
+            Line(OUTPUT_VAT, credit=vat),
+        ], reference=reference, user=user)
     else:
         net, vat = amount, ZERO
     lines = [Line(account, debit=net, vat_category=vat_category)]

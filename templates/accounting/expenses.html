@@ -3,11 +3,20 @@
 {% block content %}
 <h1>⇣ المصروفات اليومية والشهرية</h1>
 <p class="subtitle">سجّل المصروف مرة واحدة، والنظام يُنشئ القيد ويحتسب ضريبة المدخلات 15% عند الحاجة.</p>
+<div class="two-col">
 <form method="post" class="card">
   <h2>تسجيل مصروف</h2>
+  <p class="hint">يمكن إدخال مصروفات سابقة بتاريخها الحقيقي.</p>
   {% include "accounting/_form.html" %}
   <button class="btn" type="submit">حفظ المصروف</button>
 </form>
+<form method="post" action="{% url 'other_payment' %}" class="card">
+  <h2>مدفوعات ليست مصروفاً</h2>
+  <p class="hint">مسحوبات الملاك الشخصية، والدفعات المقدمة للموردين قبل استلام البضاعة، والمصروفات المدفوعة عن فترات قادمة. لا تظهر في المصروفات ولا تنقص الربح.</p>
+  {% include "accounting/_form.html" with form=other_form %}
+  <button class="btn" type="submit">حفظ الدفعة</button>
+</form>
+</div>
 
 <h2>ملخص الصرف من {{ start|date:"Y-m-d" }} إلى {{ end|date:"Y-m-d" }}</h2>
 <form method="get" class="card filters no-print">

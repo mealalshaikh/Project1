@@ -30,6 +30,7 @@ urlpatterns = [
     path("journal/revenue/", acc.revenue, name="revenue"),
     path("journal/<int:pk>/reverse/", acc.reverse, name="reverse_entry"),
     path("expenses/", acc.expenses, name="expenses"),
+    path("expenses/other/", acc.other_payment, name="other_payment"),
     path("capital/", acc.capital, name="capital"),
     path("savings/", acc.savings, name="savings"),
     path("budget/", acc.budget, name="budget"),
