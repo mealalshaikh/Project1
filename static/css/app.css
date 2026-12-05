@@ -141,3 +141,32 @@ label { display: block; font-size: .9rem; margin-bottom: .3rem; }
   body { background: #fff; }
   .card { border: none; padding: 0; }
 }
+
+/* صفحات العمل والتقارير */
+.muted, .hint { color: var(--muted); font-size: .88rem; }
+.form-grid { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.two-col { display: grid; gap: 1.25rem; grid-template-columns: 3fr 2fr; align-items: start; }
+.two-col > .card { margin-bottom: 0; }
+.two-col + h2, .grid + .two-col { margin-top: 1.25rem; }
+.filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; padding: .9rem 1.25rem; }
+.filters .field { margin: 0; min-width: 160px; }
+.table-wrap { overflow-x: auto; padding: 0; }
+.table-wrap table { min-width: 560px; }
+table.lines td { padding: .3rem; }
+table.lines select, table.lines input { padding: .35rem .5rem; }
+tr.group td { background: #f3f7f6; font-weight: 700; color: var(--primary); }
+tr.subtotal td { font-weight: 600; border-top: 1px solid #c9d1d8; }
+tr.total td { font-weight: 700; border-top: 2px solid var(--text); background: #fafbfc; }
+td.indent { padding-inline-start: 1.75rem; }
+td.depth-1 { font-weight: 700; } td.depth-2 { padding-inline-start: 1.5rem; font-weight: 600; } td.depth-3 { padding-inline-start: 3rem; }
+td.neg { color: var(--danger); }
+.statement { max-width: 760px; }
+.check { margin: .75rem 1rem; font-weight: 600; }
+.check.ok { color: var(--primary); } .check.bad { color: var(--danger); }
+.quick { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1.5rem; }
+.kpi .value small { font-size: .9rem; color: var(--muted); font-weight: 400; }
+.progress-row { margin-bottom: .9rem; }
+.bar { height: 10px; background: var(--border); border-radius: 99px; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--primary); }
+@media (max-width: 980px) { .two-col { grid-template-columns: 1fr; } }
+@media print { .filters { display: none !important; } .table-wrap { overflow: visible; } }

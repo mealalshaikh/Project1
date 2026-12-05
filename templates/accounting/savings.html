@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}المبالغ المدخرة{% endblock %}
+{% block content %}
+<h1>◎ المبالغ المدخرة</h1>
+<p class="subtitle">الادخار النقدي في حساب الادخار البنكي، والاحتياطي المجنّب من الأرباح.</p>
+<div class="grid">
+  <div class="card kpi"><div class="label">رصيد حساب الادخار البنكي (1120)</div><div class="value num">{{ bank_savings|amount }}</div></div>
+  <div class="card kpi"><div class="label">الاحتياطي الاتفاقي من الأرباح (3300)</div><div class="value num">{{ reserve|amount }}</div></div>
+</div>
+<div class="two-col">
+<form method="post" class="card">
+  <h2>تسجيل مبلغ مدخر</h2>
+  {% include "accounting/_form.html" %}
+  <button class="btn" type="submit">حفظ</button>
+</form>
+<div class="card">
+  <h2>مستهدفات الادخار لسنة {{ year }}</h2>
+  {% for p in progress %}
+    <div class="progress-row"><div>{{ p.account.name_ar }}: <span class="num">{{ p.actual|amount }}</span> من <span class="num">{{ p.target|amount }}</span> ({{ p.pct }}%)</div>
+    <div class="bar"><span style="width: {{ p.bar }}%"></span></div></div>
+  {% empty %}<p class="muted">لا مستهدفات بعد. أضفها من صفحة <a href="{% url 'budget' %}?kind=savings_target">الموازنة المخططة</a> بنوع «مستهدف ادخار» على حساب 1120.</p>{% endfor %}
+</div>
+</div>
+{% endblock %}

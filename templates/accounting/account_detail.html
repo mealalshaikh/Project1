@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}كشف حساب {{ stmt.account.name_ar }}{% endblock %}
+{% block content %}
+<h1>كشف حساب: {{ stmt.account.code }} {{ stmt.account.name_ar }}</h1>
+<p class="subtitle"><a href="{% url 'accounts' %}">→ دليل الحسابات</a></p>
+{% include "accounting/_period.html" %}
+<div class="card table-wrap">{% include "accounting/_statement.html" %}</div>
+{% endblock %}

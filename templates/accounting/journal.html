@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}القيود اليومية{% endblock %}
+{% block content %}
+<h1>✎ القيود اليومية</h1>
+<p class="subtitle">كل قيد يُرحَّل فور حفظه ولا يُعدَّل بعدها. للتصحيح استخدم زر «عكس» ثم أدخل القيد الصحيح.</p>
+
+<div class="two-col">
+<form method="post" class="card">
+  <h2>قيد يومية عام (مدين / دائن)</h2>
+  {% csrf_token %}
+  <div class="form-grid">
+  {% for field in header %}<div class="field"><label>{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
+  </div>
+  {{ lines.management_form }}
+  {% if lines.non_form_errors %}<div class="alert alert-error">{{ lines.non_form_errors|join:" " }}</div>{% endif %}
+  <table class="lines">
+    <thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead>
+    <tbody>
+    {% for l in lines %}<tr><td>{{ l.account }}{{ l.account.errors }}</td><td>{{ l.debit }}{{ l.debit.errors }}</td><td>{{ l.credit }}{{ l.credit.errors }}</td></tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><td>الإجمالي</td><td class="num" id="td">0.00</td><td class="num" id="tc">0.00</td></tr></tfoot>
+  </table>
+  <p class="hint" id="bal"></p>
+  <button class="btn" type="submit">حفظ وترحيل القيد</button>
+</form>
+
+<form method="post" action="{% url 'revenue' %}" class="card">
+  <h2>تسجيل إيراد / مبيعات</h2>
+  <p class="hint">يُنشئ القيد تلقائياً مع ضريبة المخرجات 15%.</p>
+  {% include "accounting/_form.html" with form=revenue_form %}
+  <button class="btn" type="submit">حفظ الإيراد</button>
+</form>
+</div>
+
+<h2>آخر القيود المرحّلة</h2>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>رقم القيد</th><th>التاريخ</th><th>البيان</th><th>الحسابات</th><th class="num">المبلغ</th><th class="no-print"></th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+    <tr>
+      <td>{{ e.number }}</td><td>{{ e.date|date:"Y-m-d" }}</td><td>{{ e.description }}{% if e.reference %}<br><small class="muted">{{ e.reference }}</small>{% endif %}</td>
+      <td><small>{% for l in e.lines.all %}{% if l.debit %}من حـ/ {{ l.account.name_ar }} <span class="num">{{ l.debit|amount }}</span>{% else %}&nbsp;&nbsp;&nbsp;إلى حـ/ {{ l.account.name_ar }} <span class="num">{{ l.credit|amount }}</span>{% endif %}<br>{% endfor %}</small></td>
+      <td class="num">{% with t=e.totals %}{{ t.0|amount }}{% endwith %}</td>
+      <td class="no-print">{% if e.can_reverse %}
+        <form method="post" action="{% url 'reverse_entry' e.pk %}" onsubmit="return confirm('عكس القيد {{ e.number }}؟ سيُنشأ قيد عكسي بتاريخ اليوم.')">{% csrf_token %}<button class="btn-link">عكس</button></form>
+      {% elif e.reversal_of_id %}<small class="muted">قيد عكسي</small>{% elif e.is_reversed %}<small class="muted">معكوس</small>{% endif %}</td>
+    </tr>
+  {% empty %}<tr><td colspan="6" class="muted">لا توجد قيود بعد.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<script>
+(function(){
+  const sum=s=>[...document.querySelectorAll('input[name$="-'+s+'"]')].reduce((a,i)=>a+(parseFloat(i.value)||0),0);
+  function upd(){const d=sum('debit'),c=sum('credit');
+    document.getElementById('td').textContent=d.toFixed(2);document.getElementById('tc').textContent=c.toFixed(2);
+    const b=document.getElementById('bal');b.textContent=(d||c)?(Math.abs(d-c)<0.005?'القيد متوازن ✓':'الفرق: '+(d-c).toFixed(2)+' (يجب أن يتساوى المدين والدائن)'):'';}
+  document.addEventListener('input',upd);upd();
+})();
+</script>
+{% endblock %}

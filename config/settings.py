@@ -82,19 +82,29 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# قاعدة البيانات: PostgreSQL
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("POSTGRES_DB", "lokarin"),
-        "USER": env("POSTGRES_USER", "lokarin"),
-        "PASSWORD": env("POSTGRES_PASSWORD", ""),
-        "HOST": env("POSTGRES_HOST", "localhost"),
-        "PORT": env("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
-        "ATOMIC_REQUESTS": True,  # كل طلب في معاملة واحدة: لا قيود نصف محفوظة
+# قاعدة البيانات: PostgreSQL عند ضبط POSTGRES_HOST (للتشغيل الفعلي على خادم)،
+# وإلا ملف SQLite محلي (db.sqlite3) لتشغيل النظام على جهاز واحد بلا أي إعداد.
+if env("POSTGRES_HOST"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("POSTGRES_DB", "lokarin"),
+            "USER": env("POSTGRES_USER", "lokarin"),
+            "PASSWORD": env("POSTGRES_PASSWORD", ""),
+            "HOST": env("POSTGRES_HOST"),
+            "PORT": env("POSTGRES_PORT", "5432"),
+            "CONN_MAX_AGE": 60,
+            "ATOMIC_REQUESTS": True,  # كل طلب في معاملة واحدة: لا قيود نصف محفوظة
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": env("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
+            "ATOMIC_REQUESTS": True,
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

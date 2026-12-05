@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}الموازنة المخططة{% endblock %}
+{% block content %}
+<h1>▤ الموازنة والمبالغ المخطط لها</h1>
+<p class="subtitle">أرقام تخطيطية للمقارنة فقط، لا تدخل الدفاتر. الفرق الموجب يعني أن الفعلي أقل من المخطط.</p>
+<form method="post" class="card">
+  <h2>إضافة أو تعديل مبلغ مخطط</h2>
+  {% include "accounting/_form.html" %}
+  <button class="btn" type="submit">حفظ</button>
+</form>
+<h2>المخطط مقابل الفعلي</h2>
+<form method="get" class="card filters no-print">
+  <div class="field"><label>النوع</label><select name="kind">{% for k, l in kinds %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label>السنة</label><input type="number" name="year" value="{{ year }}"></div>
+  <div class="field"><label>الشهر</label><select name="month">{% for m in months %}<option {% if m == month %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>
+  <button class="btn" type="submit">عرض</button>
+</form>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>البند</th><th class="num">المخطط</th><th class="num">الفعلي</th><th class="num">الفرق</th></tr></thead>
+  <tbody>
+  {% for r in rows %}<tr><td>{{ r.account }} {{ r.name_ar }}</td><td class="num">{{ r.planned|amount }}</td><td class="num">{{ r.actual|amount }}</td><td class="num {% if r.variance < 0 %}neg{% endif %}">{{ r.variance|amount }}</td></tr>
+  {% empty %}<tr><td colspan="4" class="muted">لا مبالغ مخططة لهذا الشهر.</td></tr>{% endfor %}
+  </tbody>
+  <tfoot><tr><td>الإجمالي</td><td class="num">{{ totals.planned|amount }}</td><td class="num">{{ totals.actual|amount }}</td><td class="num">{{ totals.variance|amount }}</td></tr></tfoot>
+</table>
+</div>
+{% endblock %}

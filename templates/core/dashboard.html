@@ -3,13 +3,33 @@
 {% block title %}لوحة المعلومات{% endblock %}
 {% block content %}
 <h1>مرحباً {{ user.first_name|default:user.username }}</h1>
-<p class="subtitle">ملخص الوضع المالي لـ{{ COMPANY.name }}. تظهر الأرقام هنا بعد ربط وحدة القيود والقوائم.</p>
+<p class="subtitle">ملخص الوضع المالي لـ{{ COMPANY.name }} حتى اليوم.</p>
+{% if not chart_loaded %}<div class="alert alert-warning">دليل الحسابات غير محمّل بعد. شغّل أمر <code>python manage.py load_chart</code>.</div>{% endif %}
 
 <div class="grid">
-  <div class="card kpi"><div class="label">رصيد النقدية والبنوك</div><div class="value pending">بانتظار وحدة القيود</div></div>
-  <div class="card kpi"><div class="label">رأس المال المدفوع</div><div class="value pending">بانتظار وحدة القيود</div></div>
-  <div class="card kpi"><div class="label">مصروفات هذا الشهر</div><div class="value pending">بانتظار وحدة القيود</div></div>
-  <div class="card kpi"><div class="label">المدخرات مقابل المخطط</div><div class="value pending">بانتظار وحدة القيود</div></div>
+  <div class="card kpi"><div class="label">رصيد النقدية والبنوك</div><div class="value num">{{ kpis.cash|amount }}</div></div>
+  <div class="card kpi"><div class="label">رأس المال المدفوع</div><div class="value num">{{ kpis.capital|amount }}</div></div>
+  <div class="card kpi"><div class="label">مصروفات هذا الشهر (قبل الضريبة)</div><div class="value num">{{ kpis.month_expenses|amount }}</div></div>
+  <div class="card kpi"><div class="label">المبالغ المدخرة{% if kpis.savings_target %} / المستهدف{% endif %}</div><div class="value num">{{ kpis.savings|amount }}{% if kpis.savings_target %} <small>/ {{ kpis.savings_target|amount }}</small>{% endif %}</div></div>
+</div>
+
+<h2>إجراءات سريعة</h2>
+<div class="quick no-print">
+  <a class="btn" href="{% url 'expenses' %}">+ تسجيل مصروف</a>
+  <a class="btn" href="{% url 'journal' %}">+ تسجيل إيراد أو قيد</a>
+  <a class="btn btn-light" href="{% url 'capital' %}">+ إيداع رأس مال</a>
+  <a class="btn btn-light" href="{% url 'savings' %}">+ مبلغ مدخر</a>
+</div>
+
+<h2>آخر القيود</h2>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>رقم القيد</th><th>التاريخ</th><th>البيان</th><th class="num">المبلغ</th></tr></thead>
+  <tbody>
+  {% for e in recent %}<tr><td>{{ e.number }}</td><td>{{ e.date|date:"Y-m-d" }}</td><td>{{ e.description }}</td><td class="num">{% with t=e.totals %}{{ t.0|amount }}{% endwith %}</td></tr>
+  {% empty %}<tr><td colspan="4" class="muted">لا توجد قيود بعد. ابدأ بتسجيل رأس المال.</td></tr>{% endfor %}
+  </tbody>
+</table>
 </div>
 
 <h2>أقسام النظام</h2>

@@ -1,0 +1,3 @@
+{% load nav %}<tr class="group"><td colspan="2">{{ sec.title }}</td></tr>
+{% for l in sec.lines %}<tr><td class="indent">{% if l.code %}<a href="{% url 'account_detail' l.code %}">{{ l.label }}</a>{% else %}{{ l.label }}{% endif %}</td><td class="num">{{ l.amount|amount }}</td></tr>{% endfor %}
+{% if total_label %}<tr class="subtotal"><td>{{ total_label }}</td><td class="num">{{ sec.total|amount }}</td></tr>{% endif %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% include "accounting/_report_head.html" with subtitle="الطريقة المباشرة، للفترة من "|add:start_s|add:" إلى "|add:end_s %}
+{% include "accounting/_period.html" %}
+<div class="card statement">
+<table>
+  {% include "accounting/_section.html" with sec=c.operating total_label="صافي النقد من الأنشطة التشغيلية" %}
+  {% include "accounting/_section.html" with sec=c.investing total_label="صافي النقد من الأنشطة الاستثمارية" %}
+  {% include "accounting/_section.html" with sec=c.financing total_label="صافي النقد من الأنشطة التمويلية" %}
+  <tr class="total"><td>صافي التغير في النقد</td><td class="num">{{ c.net_change|amount }}</td></tr>
+  <tr><td>النقد في بداية الفترة</td><td class="num">{{ c.opening_cash|amount }}</td></tr>
+  <tr class="total"><td>النقد في نهاية الفترة</td><td class="num">{{ c.closing_cash|amount }}</td></tr>
+</table>
+<p class="check {% if c.reconciles %}ok{% else %}bad{% endif %}">{% if c.reconciles %}مطابقة لرصيد النقد في الدفاتر ✓{% else %}غير مطابقة ✗{% endif %}</p>
+</div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% load nav %}<table>
+  <thead><tr><th>التاريخ</th><th>رقم القيد</th><th>البيان</th><th class="num">مدين</th><th class="num">دائن</th><th class="num">الرصيد</th></tr></thead>
+  <tbody>
+  <tr class="subtotal"><td colspan="5">الرصيد الافتتاحي</td><td class="num">{{ stmt.opening|amount }}</td></tr>
+  {% for m in stmt.movements %}<tr><td>{{ m.date|date:"Y-m-d" }}</td><td>{{ m.number }}</td><td>{{ m.description }}</td><td class="num">{{ m.debit|amount }}</td><td class="num">{{ m.credit|amount }}</td><td class="num">{{ m.balance|amount }}</td></tr>
+  {% empty %}<tr><td colspan="6" class="muted">لا حركات في هذه الفترة.</td></tr>{% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="5">الرصيد الختامي</td><td class="num">{{ stmt.closing|amount }}</td></tr></tfoot>
+</table>

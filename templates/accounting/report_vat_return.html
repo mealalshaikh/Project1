@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% load nav %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+{% include "accounting/_report_head.html" with subtitle="للفترة من "|add:start_s|add:" إلى "|add:end_s %}
+{% include "accounting/_period.html" %}
+<p class="hint no-print">اختر فترة الإقرار (شهر أو ربع سنة) ثم انقل الأرقام إلى بوابة هيئة الزكاة والضريبة والجمارك.</p>
+{% for w in v.warnings %}<div class="alert alert-warning">تنبيه: {{ w }}</div>{% endfor %}
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>الخانة</th><th class="num">المبلغ (ر.س)</th><th class="num">مبلغ التعديل</th><th class="num">مبلغ الضريبة</th></tr></thead>
+  <tbody>
+  <tr class="group"><td colspan="4">ضريبة القيمة المضافة على المبيعات</td></tr>
+  {% for b in v.sales %}<tr><td>{{ b.number }}. {{ b.label }}</td><td class="num">{{ b.amount|amount }}</td><td class="num">{{ b.adjustment|amount }}</td><td class="num">{{ b.vat|amount }}</td></tr>{% endfor %}
+  {% with b=v.total_sales %}<tr class="subtotal"><td>{{ b.number }}. {{ b.label }}</td><td class="num">{{ b.amount|amount }}</td><td class="num">{{ b.adjustment|amount }}</td><td class="num">{{ b.vat|amount }}</td></tr>{% endwith %}
+  <tr class="group"><td colspan="4">ضريبة القيمة المضافة على المشتريات</td></tr>
+  {% for b in v.purchases %}<tr><td>{{ b.number }}. {{ b.label }}</td><td class="num">{{ b.amount|amount }}</td><td class="num">{{ b.adjustment|amount }}</td><td class="num">{{ b.vat|amount }}</td></tr>{% endfor %}
+  {% with b=v.total_purchases %}<tr class="subtotal"><td>{{ b.number }}. {{ b.label }}</td><td class="num">{{ b.amount|amount }}</td><td class="num">{{ b.adjustment|amount }}</td><td class="num">{{ b.vat|amount }}</td></tr>{% endwith %}
+  <tr><td>13. إجمالي ضريبة القيمة المضافة المستحقة عن الفترة الحالية</td><td></td><td></td><td class="num">{{ v.total_vat_due|amount }}</td></tr>
+  <tr><td>14. تصحيحات من الفترات السابقة</td><td></td><td></td><td class="num">{{ v.prior_corrections|amount }}</td></tr>
+  <tr><td>15. رصيد دائن مرحّل من الفترة السابقة</td><td></td><td></td><td class="num">{{ v.credit_carried_forward|amount }}</td></tr>
+  <tr class="total"><td>16. صافي الضريبة المستحقة (أو المستردة)</td><td></td><td></td><td class="num">{{ v.net_vat_due|amount }}</td></tr>
+  </tbody>
+</table>
+</div>
+{% endblock %}
