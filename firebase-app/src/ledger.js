@@ -457,6 +457,6 @@ export function validatePlan(p) {
   if (!Number.isInteger(p.month) || p.month < 1 || p.month > 12) errs.push("الشهر غير صحيح.");
   if (!Number.isInteger(p.amount) || p.amount < 0 || p.amount >= 1e13) errs.push("المبلغ غير صحيح.");
   if (p.note != null && typeof p.note !== "string") errs.push("الملاحظة غير صحيحة.");
-  if (p.id !== undefined && p.id !== `${p.kind}_${p.account}_${p.year}_${p.month}`) errs.push("المعرّف لا يطابق النوع والحساب والفترة.");
+  if (p.id !== `${p.kind}_${p.account}_${p.year}_${p.month}`) errs.push("المعرّف لا يطابق النوع والحساب والفترة.");
   return errs;
 }

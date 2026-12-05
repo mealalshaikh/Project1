@@ -71,16 +71,16 @@ def main(path):
               "year": r["year"], "month": r["month"], "amount": halalas(r["amount"]), "note": r["note"] or ""}
              for r in con.execute("select p.kind, a.code, p.year, p.month, p.amount, p.note from ledger_plannedamount p "
                                   "join ledger_account a on a.id = p.account_id")]
-    out = {"app": "lucarin-finance", "source": "django", "entries": list(entries.values()), "plans": plans}
-    with open("lokarin-export.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
-    print(f"OK: {len(entries)} entries, {len(plans)} planned amounts -> lokarin-export.json")
     if too_long:
-        print(f"WARNING: {len(too_long)} entries still have more than {MAX_LINES} lines after merging; the import will refuse the file:")
+        print(f"STOPPED: {len(too_long)} entries still have more than {MAX_LINES} lines after merging; no file was written:")
         for e in too_long:
             print(f"  {e['number']}  {e['date']}  {len(e['lines'])} lines  {e['description'][:60]}")
         print("Split each of these into smaller entries in the old system (or tell the assistant), then export again.")
         sys.exit(2)
+    out = {"app": "lucarin-finance", "source": "django", "entries": list(entries.values()), "plans": plans}
+    with open("lokarin-export.json", "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    print(f"OK: {len(entries)} entries, {len(plans)} planned amounts -> lokarin-export.json")
 
 
 if __name__ == "__main__":

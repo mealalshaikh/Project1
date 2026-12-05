@@ -66,6 +66,7 @@ await p.click("[data-auth-act=reload]");
 await p.waitForSelector("text=حسابك جاهز", { timeout: 15000 });
 const uid = (await p.locator(".auth-box .num strong").innerText()).trim();
 expect(/^[A-Za-z0-9]{20,40}$/.test(uid), "owner sees own uid before pinning");
+await new Promise((r) => setTimeout(r, 2500)); // التثبيت بعد آخر دخول بثوانٍ كما في الواقع
 await pinOwner(uid);
 await p.reload();
 // الجلسة القديمة (قبل التثبيت) لا تعطي صلاحية المالك: يُطلب دخول جديد

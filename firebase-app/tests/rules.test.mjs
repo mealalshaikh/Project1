@@ -63,6 +63,13 @@ test("accountant posts next number; malformed entries rejected", async () => {
   await bad({ createdBy: "someone" }, "who");
   await bad({ extra: 1 }, "keys");
   await bad({ description: { x: 1 } }, "descmap");
+  // لا انزلاق للنص بين الحساب ونوع الضريبة والبيان
+  await bad({ lines: [{ a: "1110 standard", d: 100, c: 0, vat: "", desc: "" }, ln("3100", 0, 100)] }, "shiftA");
+  await bad({ lines: [ln("1110", 100, 0, "standard extra"), ln("3100", 0, 100)] }, "shiftV");
+  await bad({ lines: [{ a: "1110|standard", d: 100, c: 0, vat: "", desc: "" }, ln("3100", 0, 100)] }, "shiftP");
+  await bad({ lines: [ln("1110", 100, 0, "", "x".repeat(201)), ln("3100", 0, 100)] }, "longdesc");
+  await bad({ lines: [ln("1110", 100, 0, "", "a|b"), ln("3100", 0, 100)] }, "pipedesc");
+  await bad({ lines: [{ a: "1110|", d: 100, c: 0, vat: "", desc: "" }, ln("3100", 0, 100)] }, "shiftP2");
   await bad({ reference: ["a"] }, "reflist");
   await bad({ createdByName: "المالك" }, "forgedname");
   await bad({ lines: [ln("1110", 100, 0), { ...ln("3100", 0, 100), desc: { a: 1 } }] }, "linedescmap");

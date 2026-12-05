@@ -45,7 +45,8 @@ service cloud.firestore {
       let d = l.d;
       let c = l.c;
       return l.size() == 5
-        && (l.a + ' ' + l.vat + ' ' + l.desc).matches('(?s)^(%CODES_RE%) (|standard|zero|export|exempt|import|reverse_charge|out_of_scope) .{0,200}$')
+        // الحقول الثلاثة مفصولة بـ | والبيان لا يحتوي | فلا ينزلق نص من حقل لآخر (والجمع يرفض غير النصوص)
+        && (l.a + '|' + l.vat + '|' + l.desc).matches('^(%CODES_RE%)[|](|standard|zero|export|exempt|import|reverse_charge|out_of_scope)[|][^|]{0,200}$')
         && d * c == 0 && d + c > 0;
     }
     function lineAt(ls, n, i) { return n <= i || okLine(ls[i]); }

@@ -613,7 +613,7 @@ async function main() {
       if (p.role === "owner" && !p.pinned) {
         const created = p.created ? new Date(p.created).toLocaleString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }) : "";
         app.innerHTML = `<div class="auth-page"><div class="auth-box"><div class="card"><h2>حسابك جاهز ✓</h2><p>بقيت خطوة تفعيل صلاحية المالك مرة واحدة. أرسل لمساعد المشروع هذا الرمز:</p><p class="num"><strong id="owner-uid">${esc(user.uid)}</strong> <button class="btn btn-light" data-auth-act="copy-uid">نسخ</button></p>
-          <p class="muted">أُنشئ هذا الحساب: <span class="num">${esc(created)}</span>. إن لم يكن هذا وقت تسجيلك أنت، أو ظهرت لك عند التسجيل رسالة «هذا البريد مسجّل مسبقًا»، فلا ترسل الرمز وأخبر مساعد المشروع.</p>
+          <p class="muted">أُنشئ هذا الحساب: <span class="num" dir="ltr">${esc(created)}</span>. إن لم يكن هذا وقت تسجيلك أنت، أو ظهرت لك عند التسجيل رسالة «هذا البريد مسجّل مسبقًا»، فلا ترسل الرمز وأخبر مساعد المشروع.</p>
           <button class="btn-link" data-auth-act="logout">خروج</button></div></div></div>`;
         return;
       }

@@ -105,6 +105,7 @@ test("plans validated like the security rules before import", () => {
   assert.ok(L.validatePlan({ kind: "expense_budget", account: "9999", year: 2026, month: 1, amount: 1 }).length);
   assert.ok(L.validatePlan({ kind: "bogus", account: "5225", year: 2026, month: 1, amount: 1 }).length);
   assert.ok(L.validatePlan({ kind: "capex", account: "5225", year: 2026, month: 13, amount: 1 }).length);
+  assert.ok(L.validatePlan({ kind: "capex", account: "5225", year: 2026, month: 1, amount: 1 }).length, "plan without id rejected");
   assert.ok(L.validatePlan({ id: "x", kind: "capex", account: "5225", year: 2026, month: 1, amount: 1 }).length);
   assert.ok(L.validateEntry({ date: "2026-03-01", description: { a: 1 }, lines: [{ a: "1110", d: 1, c: 0 }, { a: "3100", d: 0, c: 1 }] }).length);
   assert.ok(L.validateEntry({ date: "2026-03-01", description: "x", lines: [{ a: "1110", d: 1, c: 0, vat: "bogus" }, { a: "3100", d: 0, c: 1 }] }).length);

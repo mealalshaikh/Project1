@@ -123,7 +123,7 @@ export async function saveEntry(profile, id, { date, description, reference = ""
     const c = await tx.get(counterRef);
     const last = (c.exists() ? c.data().last : 0) + 1;
     const number = `JE-${year}-${String(last).padStart(5, "0")}`;
-    const clean = lines.map((l) => ({ a: l.a, d: l.d || 0, c: l.c || 0, vat: l.vat || "", desc: (l.desc || "").slice(0, 200) }));
+    const clean = lines.map((l) => ({ a: l.a, d: l.d || 0, c: l.c || 0, vat: l.vat || "", desc: String(l.desc || "").replaceAll("|", "/").slice(0, 200) }));
     const data = {
       number, seq: last, year, date, period: date.slice(0, 7), description: description.trim().slice(0, 255),
       reference: reference.trim().slice(0, 100), lines: clean, total: entryTotal({ lines: clean }),
@@ -257,7 +257,7 @@ export async function importEntries(profile, entries, plans = []) {
     batch.set(doc(db, "entries", e.id), {
       number: e.number, seq: e.seq, year: e.year, date: e.date, period: e.date.slice(0, 7),
       description: String(e.description).slice(0, 255), reference: String(e.reference || "").slice(0, 100),
-      lines: e.lines.map((l) => ({ a: l.a, d: l.d || 0, c: l.c || 0, vat: l.vat || "", desc: String(l.desc || "").slice(0, 200) })),
+      lines: e.lines.map((l) => ({ a: l.a, d: l.d || 0, c: l.c || 0, vat: l.vat || "", desc: String(l.desc || "").replaceAll("|", "/").slice(0, 200) })),
       total: entryTotal(e), createdBy: profile.uid, createdByName: String(e.createdByName || profile.name).slice(0, 80),
       createdAt: serverTimestamp(), reversalOf: e.reversalOf && !closingIds.has(e.reversalOf) ? e.reversalOf : null,
       reversedBy: e.reversedBy || null, isClosing: false, imported: true,
