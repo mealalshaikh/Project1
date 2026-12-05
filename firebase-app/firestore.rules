@@ -1,0 +1,116 @@
+rules_version = '2';
+// قواعد أمان النظام المالي لشركة لوكارين.
+// المالك: البريد المحدد أدناه بعد تأكيده. المحاسب يضيف القيود. الشريك المطّلع يشاهد ويرسل طلبات فقط.
+// القيود لا تُحذف ولا تُعدَّل؛ التصحيح بقيد عكسي فقط.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner() {
+      return signedIn() && request.auth.token.get('email', '') == 'm.alalshaikh@lucarin.com'
+        && request.auth.token.get('email_verified', false) == true;
+    }
+    function userDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function active() { return signedIn() && exists(userDoc()) && get(userDoc()).data.active == true; }
+    function canView() { return isOwner() || active(); }
+    function canEdit() { return isOwner() || (active() && get(userDoc()).data.role == 'accountant'); }
+    function me() { return request.auth.uid; }
+
+    // ---------------------------------------------------------------- الحسابات
+    match /users/{uid} {
+      allow read: if canView() || (signedIn() && me() == uid);
+      // المالك وحده ينشئ الحسابات ويغيّر الأدوار ويوقفها
+      allow create: if isOwner()
+        && request.resource.data.role in ['accountant', 'partner']
+        && request.resource.data.active is bool;
+      allow update: if (isOwner() && request.resource.data.role in ['accountant', 'partner'])
+        || (signedIn() && me() == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChange'])
+            && request.resource.data.mustChange == false);
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------- القيود
+    function validLine(l) {
+      return l is map && l.a is string && l.d is int && l.c is int && l.d >= 0 && l.c >= 0
+        && ((l.d > 0 && l.c == 0) || (l.c > 0 && l.d == 0));
+    }
+    function validEntry(e) {
+      return e.keys().hasAll(['number', 'seq', 'year', 'date', 'period', 'description', 'lines', 'total', 'createdBy', 'reversalOf', 'reversedBy', 'isClosing'])
+        && e.date is string && e.date.matches('^20[2-9][0-9]-[01][0-9]-[0-3][0-9]$')
+        && e.period == e.date.split('-')[0] + '-' + e.date.split('-')[1]
+        && e.year == int(e.date.split('-')[0])
+        && e.date <= string(request.time.year()) + '-12-31'
+        && e.number == 'JE-' + string(e.year) + '-' + (e.seq < 10 ? '0000' : e.seq < 100 ? '000' : e.seq < 1000 ? '00' : e.seq < 10000 ? '0' : '') + string(e.seq)
+        && e.description is string && e.description.size() > 0 && e.description.size() <= 255
+        && e.lines is list && e.lines.size() >= 2 && e.lines.size() <= 40
+        && validLine(e.lines[0]) && validLine(e.lines[1])
+        && (e.lines.size() < 3 || validLine(e.lines[2]))
+        && (e.lines.size() < 4 || validLine(e.lines[3]))
+        && e.total is int && e.total > 0
+        && e.createdBy == request.auth.uid
+        && e.reversedBy == null && e.isClosing == false;
+    }
+    match /entries/{id} {
+      allow read: if canView();
+      allow create: if (validEntry(request.resource.data)
+        // الإدخال العادي: يجب أن يزيد العداد في نفس المعاملة
+        && canEdit()
+          && getAfter(/databases/$(database)/documents/counters/$(string(request.resource.data.year))).data.last == request.resource.data.seq
+          && (request.resource.data.reversalOf == null
+              || getAfter(/databases/$(database)/documents/entries/$(request.resource.data.reversalOf)).data.reversedBy == id))
+        // الاستيراد من نسخة احتياطية أو من النظام القديم: للمالك فقط
+        || (isOwner() && request.resource.data.get('imported', false) == true
+            && request.resource.data.date is string && request.resource.data.lines is list
+            && request.resource.data.lines.size() >= 2);
+      // التعديل الوحيد المسموح: ربط القيد بقيده العكسي مرة واحدة
+      allow update: if canEdit() && resource.data.reversedBy == null && resource.data.reversalOf == null
+        && resource.data.isClosing == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reversedBy'])
+        && getAfter(/databases/$(database)/documents/entries/$(request.resource.data.reversedBy)).data.reversalOf == id;
+      allow delete: if false;
+    }
+    match /counters/{year} {
+      allow read: if canView();
+      allow create: if (canEdit() && request.resource.data.last == 1) || isOwner();
+      allow update: if (canEdit() && request.resource.data.last == resource.data.last + 1)
+        || (isOwner() && request.resource.data.last > resource.data.last);
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------- الموازنة والأهداف
+    match /plans/{id} {
+      allow read: if canView();
+      allow create, update: if canEdit()
+        && request.resource.data.kind in ['expense_budget', 'revenue_budget', 'savings_target', 'capex']
+        && request.resource.data.amount is int && request.resource.data.amount >= 0
+        && request.resource.data.year is int && request.resource.data.year >= 2020 && request.resource.data.year <= 2100
+        && request.resource.data.month is int && request.resource.data.month >= 1 && request.resource.data.month <= 12
+        && id == request.resource.data.kind + '_' + request.resource.data.account + '_' + string(request.resource.data.year) + '_' + string(request.resource.data.month);
+      allow delete: if canEdit();
+    }
+
+    // ---------------------------------------------------------------- سجل النشاط (لا يُعدَّل ولا يُحذف)
+    match /activity/{id} {
+      allow read: if canView();
+      allow create: if canView() && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------- طلبات الإضافة والتعديل
+    match /requests/{id} {
+      allow read: if canView();
+      allow create: if canView() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.details is string && request.resource.data.details.size() > 0;
+      allow update: if canEdit() && resource.data.status == 'pending'
+        && request.resource.data.status in ['done', 'rejected']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'decidedBy', 'decidedByName', 'decidedAt']);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

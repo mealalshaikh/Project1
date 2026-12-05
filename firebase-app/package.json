@@ -1,0 +1,24 @@
+{
+  "name": "lucarin-finance",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --format=esm --minify --target=es2020 --outfile=public/app.js && esbuild src/ledger.js --bundle --format=esm --platform=node --outfile=build/ledger.mjs",
+    "test": "npm run build && node --test tests/ledger.test.mjs",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-lucarin \"node --test tests/rules.test.mjs\""
+  },
+  "license": "ISC",
+  "dependencies": {
+    "firebase": "^13.4.0"
+  },
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "firebase-tools": "^15.38.1",
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "esbuild": "^0.28.2"
+  }
+}
