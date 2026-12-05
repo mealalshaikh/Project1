@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load nav %}
+{% block title %}لوحة المعلومات{% endblock %}
+{% block content %}
+<h1>مرحباً {{ user.first_name|default:user.username }}</h1>
+<p class="subtitle">ملخص الوضع المالي لـ{{ COMPANY.name }}. تظهر الأرقام هنا بعد ربط وحدة القيود والقوائم.</p>
+
+<div class="grid">
+  <div class="card kpi"><div class="label">رصيد النقدية والبنوك</div><div class="value pending">بانتظار وحدة القيود</div></div>
+  <div class="card kpi"><div class="label">رأس المال المدفوع</div><div class="value pending">بانتظار وحدة القيود</div></div>
+  <div class="card kpi"><div class="label">مصروفات هذا الشهر</div><div class="value pending">بانتظار وحدة القيود</div></div>
+  <div class="card kpi"><div class="label">المدخرات مقابل المخطط</div><div class="value pending">بانتظار وحدة القيود</div></div>
+</div>
+
+<h2>أقسام النظام</h2>
+{% nav_sections as sections %}
+<div class="grid">
+  {% for section in sections %}{% for item in section.items %}{% if item.slug != "dashboard" %}
+    <a class="card tile" href="{{ item.url }}">
+      <span class="icon">{{ item.icon }}</span>
+      <strong>{{ item.label }}</strong>
+      <p>{{ item.about }}</p>
+    </a>
+  {% endif %}{% endfor %}{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,14 @@
+# قاعدة بيانات PostgreSQL للتطوير المحلي: docker compose up -d
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: lokarin
+      POSTGRES_USER: lokarin
+      POSTGRES_PASSWORD: lokarin
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

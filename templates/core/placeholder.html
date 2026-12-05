@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ item.label }}{% endblock %}
+{% block content %}
+<h1>{{ item.icon }} {{ item.label }}</h1>
+<p class="subtitle">{{ item.about }}</p>
+<div class="alert alert-info">هذا القسم قيد البناء وسيظهر هنا عند ربطه.</div>
+{% endblock %}
