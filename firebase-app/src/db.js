@@ -8,9 +8,9 @@ import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, terminate, clearIndexedDbPersistence, persistentMultipleTabManager, collection, doc, onSnapshot,
   runTransaction, setDoc, updateDoc, serverTimestamp, query, orderBy, limit, getDocs, writeBatch, getDoc,
 } from "firebase/firestore";
-import { validateEntry, reversalLines, entryTotal, fmt, today } from "./ledger.js";
+import { validateEntry, validatePlan, reversalLines, entryTotal, fmt, today, addDays } from "./ledger.js";
 
-import { OWNER_UID, OWNER_EMAIL, OWNER_NAME } from "./owner.js";
+import { OWNER_UID, OWNER_PIN_TIME, OWNER_EMAIL, OWNER_NAME } from "./owner.js";
 export { OWNER_EMAIL };
 let app, auth, db, config;
 
@@ -42,9 +42,15 @@ export async function logout() {
   location.reload();
 }
 export const currentUser = () => auth.currentUser;
+export const ownerPinned = /^[A-Za-z0-9]{28}$/.test(OWNER_UID);
 export async function registerOwner(email, pw) {
   if (email.trim().toLowerCase() !== OWNER_EMAIL) throw new Error("إنشاء الحساب من هنا لمالك النظام فقط. حسابات الشركاء يضيفها المالك.");
-  const cred = await createUserWithEmailAndPassword(auth, email.trim(), pw);
+  let cred;
+  try { cred = await createUserWithEmailAndPassword(auth, email.trim(), pw); }
+  catch (e) {
+    if (String(e.code).includes("email-already-in-use")) throw new Error("هذا البريد مسجّل مسبقًا. إن كانت هذه أول مرة تنشئ فيها حساب المالك فلا تكمل، وأخبر مساعد المشروع ليحذف ذلك الحساب من Firebase أولًا.");
+    throw e;
+  }
   await sendEmailVerification(cred.user);
   return cred.user;
 }
@@ -66,7 +72,9 @@ export async function loadProfile(user) {
     if (!claims.email_verified) { await user.reload(); if (auth.currentUser.emailVerified) await auth.currentUser.getIdToken(true); }
     user = auth.currentUser;
     // صلاحية المالك مربوطة بمعرّف حساب ثابت في قواعد الأمان (لا تكفي ملكية البريد وحدها)
-    return { uid: user.uid, email: user.email, name: OWNER_NAME, role: "owner", verified: user.emailVerified, pinned: user.uid === OWNER_UID, active: true };
+    // الدخول قبل لحظة التثبيت لا يعطي صلاحية المالك في القواعد؛ يلزم دخول جديد
+    const stale = user.uid === OWNER_UID && Number(claims.auth_time || 0) < OWNER_PIN_TIME;
+    return { uid: user.uid, email: user.email, name: OWNER_NAME, role: "owner", verified: user.emailVerified, pinned: user.uid === OWNER_UID, stale, created: user.metadata?.creationTime || "", active: true };
   }
   const snap = await getDoc(doc(db, "users", user.uid));
   if (!snap.exists() || !snap.data().active) return null;
@@ -91,7 +99,17 @@ export async function saveEntry(profile, id, { date, description, reference = ""
   const year = Number(date.slice(0, 4));
   const entryRef = doc(db, "entries", id);
   const counterRef = doc(db, "counters", String(year));
-  return runTransaction(db, async (tx) => {
+  // حفظان في نفس اللحظة: قد يرفض الخادم أحدهما لأن الرقم أُخذ للتو. نعيد المحاولة برقم جديد بدل إظهار «ليست لديك صلاحية»
+  for (let attempt = 1; ; attempt++) {
+    try { return await saveOnce(); } catch (e) {
+      if (attempt >= 4 || !/permission-denied|aborted/.test(String(e.code || e.message))) {
+        if (attempt > 1 && /permission-denied/.test(String(e.code || e.message))) throw new Error("تعذّر الحفظ بسبب حفظ آخر في نفس اللحظة. حاول مرة أخرى.");
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 150 * attempt + Math.random() * 250));
+    }
+  }
+  function saveOnce() { return runTransaction(db, async (tx) => {
     if ((await tx.get(entryRef)).exists()) throw new Error("هذا القيد محفوظ مسبقًا.");
     let original = null;
     const origRef = reversalOf ? doc(db, "entries", reversalOf) : null;
@@ -120,7 +138,7 @@ export async function saveEntry(profile, id, { date, description, reference = ""
       : { action: `إضافة القيد ${number}`, details: `${data.description} (${fmt(data.total)} ر.س)` };
     tx.set(doc(collection(db, "activity")), { ...act, entryId: id, uid: profile.uid, name: profile.name, at: serverTimestamp() });
     return { id, number };
-  });
+  }); }
 }
 export function reverseEntry(profile, entry, date, reason) {
   const lines = reversalLines(entry, date);
@@ -204,7 +222,7 @@ export async function importEntries(profile, entries, plans = []) {
   const existing = new Map(existingSnap.docs.map((d) => [d.id, d.data().number]));
   const usedNumbers = new Map([...existing].map(([id, n]) => [n, id]));
   const closingIds = new Set(entries.filter((e) => e.isClosing).map((e) => e.id));
-  const max = today();
+  const max = addDays(today(), 31); // نفس حد التطبيق وقواعد الأمان
   const toWrite = [], counters = {}, errors = [];
   for (const e of entries) {
     if (e.isClosing || closingIds.has(e.reversalOf)) continue;
@@ -220,8 +238,10 @@ export async function importEntries(profile, entries, plans = []) {
     counters[e.year] = Math.max(counters[e.year] || 0, e.seq);
     if (!existing.has(e.id)) toWrite.push(e);
   }
+  if (!Array.isArray(entries) || !Array.isArray(plans)) throw new Error("الملف ليس نسخة احتياطية من هذا النظام.");
   for (const p of plans) {
-    if (!/^[a-z_]+_\d{4}_\d{4}_\d{1,2}$/.test(p.id || "") || !Number.isInteger(p.amount) || p.amount < 0) errors.push(`مبلغ مخطط غير صالح: ${p.id}`);
+    const errs = validatePlan(p);
+    if (errs.length) errors.push(`المبلغ المخطط ${p?.id || ""}: ${errs.join(" ")}`);
   }
   if (errors.length) throw new Error("لم يُستورد شيء. أخطاء في الملف:\n" + errors.slice(0, 10).join("\n"));
   // العدّادات أولًا حتى لا يتكرر أي رقم لو انقطع الاستيراد في منتصفه

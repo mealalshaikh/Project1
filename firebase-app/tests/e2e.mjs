@@ -8,21 +8,29 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const IMPORT_FILE = process.env.IMPORT_FILE || ROOT + "tests/fixtures/import-sample.json";
 const log = (...a) => console.log("•", ...a);
 const errors = [], failed = [];
+let racing = false, deniedInRace = 0;
 const expect = (cond, what) => { if (!cond) failed.push(what); console.log(cond ? "  ✓" : "  ✗", what); };
 // تثبيت معرّف المالك كما في النشر الحقيقي: توليد القواعد والحزمة بالمعرّف ثم تحميل القواعد في المحاكي
-async function pinOwner(uid) {
-  execFileSync("node", ["tools/gen-rules.mjs", uid], { cwd: ROOT, stdio: "ignore" });
-  execFileSync("npm", ["run", "-s", "build"], { cwd: ROOT, stdio: "ignore" });
-  const rules = readFileSync(ROOT + "firestore.rules", "utf8");
+const E2E = ROOT + "build/e2e/";
+async function loadRules() {
+  const rules = readFileSync(E2E + "firestore.rules", "utf8");
   const r = await fetch("http://127.0.0.1:8080/emulator/v1/projects/demo-lucarin:securityRules", { method: "PUT", body: JSON.stringify({ rules: { files: [{ name: "firestore.rules", content: rules }] } }) });
   if (!r.ok) throw new Error("rules upload " + r.status + " " + (await r.text()));
 }
+async function pinOwner(uid) {
+  execFileSync("node", ["tools/gen-rules.mjs", "--test", uid, E2E, String(Math.floor(Date.now() / 1000))], { cwd: ROOT, stdio: "ignore" });
+  execFileSync("node", ["tools/build.mjs", "--owner", E2E + "owner.js", "--out", E2E + "public/app.js"], { cwd: ROOT, stdio: "ignore" });
+  await loadRules();
+}
+await loadRules();
 const browser = await chromium.launch();
 async function newPage(mobile = false) {
   const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 } });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
-  p.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+  // أثناء اختبار الحفظ المتزامن يُتوقع رفض أحد الطرفين ثم نجاحه بإعادة المحاولة
+  p.on("console", (m) => { if (m.type() === "error" && !(racing && /status of 403/.test(m.text()))) errors.push("console: " + m.text()); });
+  p.on("response", (r) => { if (r.status() >= 400) { if (racing && r.status() === 403 && r.url().includes("documents:commit")) deniedInRace++; else errors.push("http " + r.status() + " " + r.url().slice(0, 140)); } });
   p.on("dialog", (d) => d.accept(d.type() === "prompt" ? d.defaultValue() : undefined));
   return p;
 }
@@ -59,8 +67,15 @@ await p.waitForSelector("text=حسابك جاهز", { timeout: 15000 });
 const uid = (await p.locator(".auth-box .num strong").innerText()).trim();
 expect(/^[A-Za-z0-9]{20,40}$/.test(uid), "owner sees own uid before pinning");
 await pinOwner(uid);
-console.log("bundle has uid:", readFileSync(ROOT + "public/app.js", "utf8").includes(uid), "served:", await p.evaluate(async (u) => (await (await fetch("/app.js", { cache: "no-store" })).text()).includes(u), uid));
 await p.reload();
+// الجلسة القديمة (قبل التثبيت) لا تعطي صلاحية المالك: يُطلب دخول جديد
+await p.waitForSelector("text=فُعّلت صلاحية المالك", { timeout: 15000 }).catch(async (e) => {
+  await p.screenshot({ path: "/tmp/fail-pin.png" }); console.log("PAGE TEXT:", (await p.locator("body").innerText()).slice(0, 500), errors.slice(-5)); throw e;
+});
+expect((await p.locator('[data-auth-act="owner"]').count()) === 0, "owner sign-up link hidden after pinning");
+await p.fill('input[name="email"]', "m.alalshaikh@lucarin.com");
+await p.fill('input[name="pw"]', "OwnerPass123");
+await p.click("form[data-auth] button");
 await p.waitForSelector(".topbar", { timeout: 15000 }).catch(async (e) => {
   console.log("PAGE TEXT:", (await p.locator("body").innerText()).slice(0, 600), errors.slice(-5)); throw e;
 });
@@ -138,6 +153,19 @@ await loginAs(a, "aa@test.com", pw(m1), "Abdullah12345");
 expect((await a.locator('a[href="#/users"]').count()) === 0, "accountant has no users page");
 await a.goto(BASE + "#/expenses"); await a.waitForSelector('form[data-form="expense"]');
 expect(/JE-/.test(await fill(a, "expense", { account: "5205", amount: "230", vat: "standard_inclusive", paidFrom: "1101", description: "إنترنت" })), "accountant posts expense");
+// حفظان في نفس اللحظة من جهازين: كلاهما يُحفظ برقمين مختلفين
+const a2 = await newPage();
+await a2.goto(BASE); await a2.waitForSelector("form[data-auth]");
+await a2.fill('input[name="email"]', "aa@test.com"); await a2.fill('input[name="pw"]', "Abdullah12345");
+await a2.click("form[data-auth] button"); await a2.waitForSelector(".topbar");
+for (const pg of [a, a2]) { await pg.goto(BASE + "#/expenses"); await pg.waitForSelector('form[data-form="expense"]'); }
+racing = true;
+for (let round = 0; round < 3; round++) {
+  const both = await Promise.all([a, a2].map((pg, k) => fill(pg, "expense", { account: "5205", amount: String(10 + k), vat: "none", paidFrom: "1101", description: `تزامن ${round}-${k}` })));
+  expect(both.every((m) => /JE-/.test(m)), `concurrent saves round ${round} both succeed (${both.map((m) => m.slice(0, 40)).join(" | ")})`);
+}
+racing = false;
+log("server refusals retried automatically during concurrent saves:", deniedInRace);
 
 const z = await newPage(true);
 await loginAs(z, "az@test.com", pw(m2), "Abdulaziz12345");
@@ -152,10 +180,8 @@ await a.locator('[data-act="decide"][data-status="done"]').first().click(); awai
 log("accountant decided:", await flash(a));
 await a.goto(BASE + "#/activity"); await a.waitForTimeout(500);
 expect((await a.locator("tbody tr").count()) > 5, "activity log has rows");
-const realErrors = errors.filter((e) => !/PERMISSION_DENIED|permission/i.test(e));
+const realErrors = errors;
 expect(realErrors.length === 0, "no page errors " + JSON.stringify(realErrors.slice(0, 5)));
 await browser.close();
-execFileSync("node", ["tools/gen-rules.mjs", "owner"], { cwd: ROOT, stdio: "ignore" });
-execFileSync("npm", ["run", "-s", "build"], { cwd: ROOT, stdio: "ignore" });
 console.log(failed.length ? "E2E FAILED: " + failed.join(" | ") : "E2E PASSED");
 process.exit(failed.length ? 1 : 0);

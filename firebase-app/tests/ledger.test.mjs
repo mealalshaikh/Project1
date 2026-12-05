@@ -11,6 +11,9 @@ test("parseAmount", () => {
   assert.equal(L.parseAmount("1,500.25"), 150025);
   assert.equal(L.parseAmount("١٬٥٠٠٫٥"), 150050);
   assert.ok(Number.isNaN(L.parseAmount("12,34")));
+  assert.ok(Number.isNaN(L.parseAmount("1 5")), "1 5 must not become 15");
+  assert.equal(L.parseAmount("1 500"), 150000);
+  assert.equal(L.parseAmount(" 250 "), 25000);
   assert.equal(H("1,234.5"), 123450);
   assert.equal(H("١٠٠"), 10000);
   assert.ok(Number.isNaN(H("abc")));
@@ -95,4 +98,14 @@ test("non-recoverable VAT on hospitality and no VAT on supplier advance", () => 
   const lines = L.expenseLines({ account: "5221", amount: H("100"), vat: "standard_exclusive", paidFrom: "1101" });
   assert.equal(lines.length, 2); assert.equal(lines[0].d, H("115"));
   assert.throws(() => L.otherPaymentLines({ kind: "1155", amount: H("100"), vat: "standard_exclusive", paidFrom: "1110" }));
+});
+
+test("plans validated like the security rules before import", () => {
+  assert.deepEqual(L.validatePlan({ id: "expense_budget_5225_2026_1", kind: "expense_budget", account: "5225", year: 2026, month: 1, amount: 100, note: "" }), []);
+  assert.ok(L.validatePlan({ kind: "expense_budget", account: "9999", year: 2026, month: 1, amount: 1 }).length);
+  assert.ok(L.validatePlan({ kind: "bogus", account: "5225", year: 2026, month: 1, amount: 1 }).length);
+  assert.ok(L.validatePlan({ kind: "capex", account: "5225", year: 2026, month: 13, amount: 1 }).length);
+  assert.ok(L.validatePlan({ id: "x", kind: "capex", account: "5225", year: 2026, month: 1, amount: 1 }).length);
+  assert.ok(L.validateEntry({ date: "2026-03-01", description: { a: 1 }, lines: [{ a: "1110", d: 1, c: 0 }, { a: "3100", d: 0, c: 1 }] }).length);
+  assert.ok(L.validateEntry({ date: "2026-03-01", description: "x", lines: [{ a: "1110", d: 1, c: 0, vat: "bogus" }, { a: "3100", d: 0, c: 1 }] }).length);
 });

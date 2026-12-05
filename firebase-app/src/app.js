@@ -550,7 +550,7 @@ function loginPage(mode = "login", message = "") {
       ${field("كلمة المرور", `<input type="password" name="pw" required autocomplete="${mode === "login" ? "current-password" : "new-password"}" class="form-control">`, mode === "owner" ? "8 أحرف على الأقل." : "")}
       <button class="btn" type="submit">${mode === "login" ? "دخول" : "إنشاء حساب المالك"}</button>
     </form>
-    <p class="small"><button class="btn-link" data-auth-act="forgot">نسيت كلمة المرور؟</button>${mode === "login" ? ` · <button class="btn-link" data-auth-act="owner">أول مرة؟ إنشاء حساب المالك</button>` : ` · <button class="btn-link" data-auth-act="login">العودة لتسجيل الدخول</button>`}</p>
+    <p class="small"><button class="btn-link" data-auth-act="forgot">نسيت كلمة المرور؟</button>${mode === "login" ? (db.ownerPinned ? "" : ` · <button class="btn-link" data-auth-act="owner">أول مرة؟ إنشاء حساب المالك</button>`) : ` · <button class="btn-link" data-auth-act="login">العودة لتسجيل الدخول</button>`}</p>
     </div></div></div>`;
 }
 app.addEventListener("submit", async (ev) => {
@@ -580,6 +580,7 @@ app.addEventListener("click", async (ev) => {
   if (act === "verify") { await db.resendVerification(); t.textContent = "أُرسلت ✓"; }
   if (act === "reload") location.reload();
   if (act === "logout") db.logout();
+  if (act === "copy-uid") { try { await navigator.clipboard.writeText(document.getElementById("owner-uid").textContent); t.textContent = "نُسخ ✓"; } catch { /* يُنسخ يدويًا */ } }
 });
 
 function startData() {
@@ -599,7 +600,8 @@ async function main() {
   catch (e) { app.innerHTML = `<div class="auth-page"><div class="auth-box"><div class="card"><div class="alert alert-error">${esc(e.message)}</div></div></div></div>`; return; }
   db.onAuth(async (user) => {
     S.profile = null;
-    if (!user) return loginPage();
+    if (!user) { const m = sessionStorage.getItem("authMsg"); return loginPage("login", m ? esc(m) : undefined); }
+    sessionStorage.removeItem("authMsg");
     try {
       const p = await db.loadProfile(user);
       if (!p) { await db.logout(); return loginPage("login", "هذا الحساب غير مفعّل في النظام. اطلب من المالك إضافتك."); }
@@ -609,8 +611,15 @@ async function main() {
         return;
       }
       if (p.role === "owner" && !p.pinned) {
-        app.innerHTML = `<div class="auth-page"><div class="auth-box"><div class="card"><h2>حسابك جاهز ✓</h2><p>بقيت خطوة تفعيل صلاحية المالك مرة واحدة. أرسل لمساعد المشروع هذا الرمز:</p><p class="num"><strong>${esc(user.uid)}</strong></p><button class="btn-link" data-auth-act="logout">خروج</button></div></div></div>`;
+        const created = p.created ? new Date(p.created).toLocaleString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }) : "";
+        app.innerHTML = `<div class="auth-page"><div class="auth-box"><div class="card"><h2>حسابك جاهز ✓</h2><p>بقيت خطوة تفعيل صلاحية المالك مرة واحدة. أرسل لمساعد المشروع هذا الرمز:</p><p class="num"><strong id="owner-uid">${esc(user.uid)}</strong> <button class="btn btn-light" data-auth-act="copy-uid">نسخ</button></p>
+          <p class="muted">أُنشئ هذا الحساب: <span class="num">${esc(created)}</span>. إن لم يكن هذا وقت تسجيلك أنت، أو ظهرت لك عند التسجيل رسالة «هذا البريد مسجّل مسبقًا»، فلا ترسل الرمز وأخبر مساعد المشروع.</p>
+          <button class="btn-link" data-auth-act="logout">خروج</button></div></div></div>`;
         return;
+      }
+      if (p.role === "owner" && p.stale) {
+        sessionStorage.setItem("authMsg", "فُعّلت صلاحية المالك. سجّل الدخول مرة أخرى.");
+        return db.logout();
       }
       S.profile = p;
       resetIdle();

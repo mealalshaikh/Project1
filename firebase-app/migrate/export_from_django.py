@@ -10,6 +10,9 @@ import sys
 from decimal import Decimal
 
 
+MAX_LINES = 6  # same as src/ledger.js and the Firestore rules
+
+
 def halalas(v):
     return int((Decimal(str(v or 0)) * 100).quantize(Decimal("1")))
 
@@ -42,6 +45,23 @@ def main(path):
         d, c = halalas(r["debit"]), halalas(r["credit"])
         e["lines"].append({"a": r["code"], "d": d, "c": c, "vat": r["vat_category"] or "", "desc": r["description"] or ""})
         e["total"] += d
+    # Firebase rules accept at most MAX_LINES lines per entry: merge lines with the same account, VAT type and side.
+    too_long = []
+    for e in entries.values():
+        if len(e["lines"]) > MAX_LINES:
+            merged = {}
+            for l in e["lines"]:
+                key = (l["a"], l["vat"], "d" if l["d"] else "c")
+                if key in merged:
+                    m = merged[key]
+                    m["d"] += l["d"]; m["c"] += l["c"]
+                    if l["desc"] and l["desc"] not in m["desc"]:
+                        m["desc"] = (m["desc"] + " + " + l["desc"]).strip(" +")[:200]
+                else:
+                    merged[key] = dict(l)
+            e["lines"] = list(merged.values())
+        if len(e["lines"]) > MAX_LINES:
+            too_long.append(e)
     for e in entries.values():
         if e["reversalOf"]:
             orig = next((x for x in entries.values() if x["id"] == e["reversalOf"]), None)
@@ -55,6 +75,12 @@ def main(path):
     with open("lokarin-export.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     print(f"OK: {len(entries)} entries, {len(plans)} planned amounts -> lokarin-export.json")
+    if too_long:
+        print(f"WARNING: {len(too_long)} entries still have more than {MAX_LINES} lines after merging; the import will refuse the file:")
+        for e in too_long:
+            print(f"  {e['number']}  {e['date']}  {len(e['lines'])} lines  {e['description'][:60]}")
+        print("Split each of these into smaller entries in the old system (or tell the assistant), then export again.")
+        sys.exit(2)
 
 
 if __name__ == "__main__":

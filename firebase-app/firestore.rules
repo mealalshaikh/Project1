@@ -8,7 +8,8 @@ service cloud.firestore {
     function isOwner() {
       return signedIn() && request.auth.uid == 'OWNER_UID_NOT_SET'
         && request.auth.token.get('email', '') == 'm.alalshaikh@lucarin.com'
-        && request.auth.token.get('email_verified', false) == true;
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('auth_time', 0) >= 0;
     }
     function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function member() { return get(userPath()).data; }
@@ -26,6 +27,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'active', 'mustChange', 'createdAt'])
         && request.resource.data.role in ['accountant', 'partner']
         && request.resource.data.active is bool && request.resource.data.name is string
+        && request.resource.data.email is string && request.resource.data.email.size() <= 200
+        && request.resource.data.mustChange == true
         && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80;
       allow update: if (isOwner() && request.resource.data.role in ['accountant', 'partner']
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'active']))
@@ -42,9 +45,8 @@ service cloud.firestore {
       let d = l.d;
       let c = l.c;
       return l.size() == 5
-        && (l.a + ' ' + l.vat).matches('^(1101|1102|1110|1120|1130|1135|1140|1150|1155|1160|1170|1210|1220|1230|1240|1250|1260|1270|1290|2110|2120|2125|2130|2140|2150|2160|2170|2180|2210|2220|2230|3100|3200|3300|3400|3500|4100|4200|4300|4900|5100|5201|5202|5203|5204|5205|5206|5207|5208|5209|5210|5230|5231|5232|5220|5221|5222|5223|5224|5225|5226|5227|5299|5300|5900) (|standard|zero|export|exempt|import|reverse_charge|out_of_scope)$')
-        && d * c == 0 && d + c > 0
-        && l.desc.size() <= 200;
+        && (l.a + ' ' + l.vat + ' ' + l.desc).matches('(?s)^(1101|1102|1110|1120|1130|1135|1140|1150|1155|1160|1170|1210|1220|1230|1240|1250|1260|1270|1290|2110|2120|2125|2130|2140|2150|2160|2170|2180|2210|2220|2230|3100|3200|3300|3400|3500|4100|4200|4300|4900|5100|5201|5202|5203|5204|5205|5206|5207|5208|5209|5210|5230|5231|5232|5220|5221|5222|5223|5224|5225|5226|5227|5299|5300|5900) (|standard|zero|export|exempt|import|reverse_charge|out_of_scope) .{0,200}$')
+        && d * c == 0 && d + c > 0;
     }
     function lineAt(ls, n, i) { return n <= i || okLine(ls[i]); }
     function dAt(ls, n, i) { return n > i ? ls[i].d : 0; }
@@ -65,14 +67,15 @@ service cloud.firestore {
       let parts = e.date.split('-');
       let n = e.lines.size();
       return validDate(e.date)
-        && e.date <= string(request.time.year()) + '-12-31'
+        // أبعد تاريخ مقبول: اليوم + 32 يومًا (التطبيق يسمح بـ 31 بتوقيت الرياض)
+        && timestamp.date(e.year, int(parts[1]), int(parts[2])) <= request.time + duration.value(32, 'd')
         && e.period == parts[0] + '-' + parts[1]
         && e.year == int(parts[0])
         && e.seq is int && e.seq > 0 && e.seq < 100000
         && e.number == 'JE-' + parts[0] + '-' + pad(e.seq) + string(e.seq)
-        && e.description.size() > 0 && e.description.size() <= 255
-        && e.get('reference', '').size() <= 100
-        && e.createdByName.size() <= 80
+        && e.description is string && e.description.size() > 0 && e.description.size() <= 255
+        && e.reference is string && e.reference.size() <= 100
+        && e.createdByName is string && e.createdByName.size() <= 80
         && n >= 2 && n <= 6
         && e.total is int && e.total > 0 && e.total < 10000000000000
         && e.createdBy == request.auth.uid
@@ -126,6 +129,7 @@ service cloud.firestore {
           && id.matches('^[A-Za-z0-9_-]{1,64}$')
           && request.resource.data.keys().hasOnly(['number', 'seq', 'year', 'date', 'period', 'description', 'reference', 'lines', 'total', 'createdBy', 'createdByName', 'createdAt', 'reversalOf', 'reversedBy', 'isClosing'])
           && validHead(request.resource.data)
+          && request.resource.data.createdByName == (request.auth.uid == 'OWNER_UID_NOT_SET' ? 'محمد الشيخ (المالك)' : member().name)
           && request.resource.data.createdAt == request.time
           && request.resource.data.reversedBy == null
           && (exists(counterPath(request.resource.data.year)) ? get(counterPath(request.resource.data.year)).data.last : 0) + 1 == request.resource.data.seq
@@ -193,7 +197,8 @@ service cloud.firestore {
         && request.resource.data.at == request.time
         && request.resource.data.keys().hasOnly(['uid', 'name', 'action', 'details', 'entryId', 'at'])
         && request.resource.data.action is string && request.resource.data.action.size() <= 200
-        && request.resource.data.get('details', '') is string && request.resource.data.get('details', '').size() <= 500;
+        && request.resource.data.get('details', '') is string && request.resource.data.get('details', '').size() <= 500
+        && request.resource.data.get('entryId', '') is string && request.resource.data.get('entryId', '').size() <= 64;
       allow update, delete: if false;
     }
 
@@ -205,6 +210,10 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && request.resource.data.keys().hasOnly(['kind', 'entryId', 'entryNumber', 'amount', 'details', 'status', 'uid', 'name', 'createdAt'])
         && request.resource.data.kind in ['add', 'edit', 'other']
+        && request.resource.data.entryId is string && request.resource.data.entryId.size() <= 64
+        && request.resource.data.entryNumber is string && request.resource.data.entryNumber.size() <= 20
+        && request.resource.data.amount is int && request.resource.data.amount >= 0 && request.resource.data.amount < 10000000000000
+        && request.resource.data.createdAt == request.time
         && request.resource.data.details is string && request.resource.data.details.size() > 0 && request.resource.data.details.size() <= 2000;
       // المحاسب لا يقرر طلبه هو
       allow update: if canEdit() && resource.data.status == 'pending' && resource.data.uid != request.auth.uid

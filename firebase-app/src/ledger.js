@@ -42,7 +42,8 @@ export function parseAmount(v) {
   // يقبل الأرقام العربية، والفاصلة للآلاف فقط في مجموعات من ثلاث خانات (1,500.50). يرجع هللات صحيحة أو NaN
   if (typeof v === "number") v = String(v);
   if (v == null) return NaN;
-  let s = String(v).trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٬/g, ",").replace(/٫/g, ".").replace(/\s/g, "");
+  // المسافة داخل الرقم فاصل آلاف فقط (1 500)، فـ «1 5» مرفوضة مثل «1,5»
+  let s = String(v).trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٬/g, ",").replace(/٫/g, ".").replace(/[\s\u00a0\u202f\u2009]/g, ",");
   if (s === "") return 0;
   if (!/^(\d{1,3}(,\d{3})+|\d{1,13})(\.\d{1,2})?$/.test(s)) return NaN;
   s = s.replace(/,/g, "");
@@ -88,17 +89,18 @@ export function validateEntry({ date, description, lines }, { allowFuture = fals
     if (y < 2020) errors.push("لا يُقبل تاريخ قبل 2020.");
     if (!allowFuture && date > maxDate) errors.push("لا يُقبل تاريخ بعد أكثر من شهر من اليوم.");
   }
-  if (!description || !description.trim()) errors.push("البيان مطلوب.");
+  if (typeof description !== "string" || !description.trim()) errors.push("البيان مطلوب.");
   if (!Array.isArray(lines) || lines.length < 2) errors.push("القيد المزدوج يحتاج سطرين على الأقل.");
   if (lines && lines.length > MAX_LINES) errors.push(`الحد الأقصى ${MAX_LINES} سطرًا في القيد.`);
   let td = 0, tc = 0;
   (lines || []).forEach((l, i) => {
     const n = i + 1;
-    const a = ACCOUNTS.get(l.a);
     if (!l || typeof l !== "object") { errors.push(`السطر ${n}: غير صالح.`); return; }
+    const a = ACCOUNTS.get(l.a);
     if (!a) errors.push(`السطر ${n}: الحساب غير موجود.`);
     else if (!a.postable) errors.push(`السطر ${n}: الحساب ${a.name} حساب رئيسي لا يقبل الترحيل.`);
     const d = l.d || 0, c = l.c || 0;
+    if (l.desc != null && typeof l.desc !== "string") errors.push(`السطر ${n}: البيان غير صالح.`);
     if (!VAT_TAGS.has(l.vat || "")) errors.push(`السطر ${n}: نوع ضريبة غير معروف (${l.vat}).`);
     if (!Number.isInteger(d) || !Number.isInteger(c) || d < 0 || c < 0) errors.push(`السطر ${n}: مبلغ غير صحيح.`);
     else if ((d > 0) === (c > 0)) errors.push(`السطر ${n}: يكون السطر مدينًا أو دائنًا فقط، بمبلغ أكبر من صفر.`);
@@ -442,4 +444,19 @@ export function dashboard(entries, plans, day) {
     savings: bal(CODES.SAVINGS_BANK) + bal(CODES.RESERVE), savingsTarget: target,
     profitYTD: profitBetween(entries, `${year}-01-01`, day),
   };
+}
+
+// نفس فحص قواعد الأمان للمبالغ المخططة (يُستعمل قبل الاستيراد حتى لا يُكتب شيء من ملف فيه خطأ)
+export function validatePlan(p) {
+  const errs = [];
+  if (!p || typeof p !== "object") return ["سطر غير صالح."];
+  if (!PLAN_KINDS.some(([k]) => k === p.kind)) errs.push(`نوع غير معروف (${p.kind}).`);
+  const a = ACCOUNTS.get(p.account);
+  if (!a || !a.postable) errs.push(`الحساب ${p.account} غير موجود أو لا يقبل الترحيل.`);
+  if (!Number.isInteger(p.year) || p.year < 2020 || p.year > 2100) errs.push("السنة غير صحيحة.");
+  if (!Number.isInteger(p.month) || p.month < 1 || p.month > 12) errs.push("الشهر غير صحيح.");
+  if (!Number.isInteger(p.amount) || p.amount < 0 || p.amount >= 1e13) errs.push("المبلغ غير صحيح.");
+  if (p.note != null && typeof p.note !== "string") errs.push("الملاحظة غير صحيحة.");
+  if (p.id !== undefined && p.id !== `${p.kind}_${p.account}_${p.year}_${p.month}`) errs.push("المعرّف لا يطابق النوع والحساب والفترة.");
+  return errs;
 }

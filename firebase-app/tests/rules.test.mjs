@@ -1,31 +1,32 @@
 // اختبارات قواعد أمان Firestore على المحاكي: npm run test:rules
-// القواعد مولَّدة بمعرّف المالك "owner" (tools/gen-rules.mjs owner).
+// القواعد مولَّدة في build/test بمعرّف المالك "owner" ولحظة تثبيت 1000 (tools/gen-rules.mjs --test owner build/test 1000).
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, setDoc, getDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, collection, writeBatch } from "firebase/firestore";
 
-const OWNER_TOKEN = { email: "m.alalshaikh@lucarin.com", email_verified: true };
+const OWNER_TOKEN = { email: "m.alalshaikh@lucarin.com", email_verified: true, auth_time: 2000 };
 const OWNER_NAME = "محمد الشيخ (المالك)";
 let env;
 const as = (uid, token = {}) => env.authenticatedContext(uid, token).firestore();
 const owner = () => as("owner", OWNER_TOKEN);
-const ln = (a, d, c, vat = "") => ({ a, d, c, vat, desc: "" });
+const ln = (a, d, c, vat = "", desc = "") => ({ a, d, c, vat, desc });
 const L2 = [{ a: "1110", d: 100, c: 0, vat: "", desc: "" }, { a: "3100", d: 0, c: 100, vat: "", desc: "" }];
+const NAMES = { acc: "عبدالله", par: "عبدالعزيز", owner: "محمد الشيخ (المالك)" };
 const entry = (uid, seq, over = {}) => ({
   number: `JE-2026-${String(seq).padStart(5, "0")}`, seq, year: 2026, date: "2026-03-01", period: "2026-03",
-  description: "اختبار", reference: "", lines: L2, total: 100, createdBy: uid, createdByName: "x",
+  description: "اختبار", reference: "", lines: L2, total: 100, createdBy: uid, createdByName: NAMES[uid] || "x",
   createdAt: serverTimestamp(), reversalOf: null, reversedBy: null, isClosing: false, ...over,
 });
 const post = (fs, uid, id, seq, over = {}, counter = { last: seq, entryId: id }) => runTransaction(fs, async (tx) => {
-  tx.set(doc(fs, "counters", "2026"), counter);
+  tx.set(doc(fs, "counters", String(over.year || 2026)), counter);
   tx.set(doc(fs, "entries", id), entry(uid, seq, over));
 });
 let seqNow = 0;
 const next = () => seqNow + 1;
 
 test.before(async () => {
-  env = await initializeTestEnvironment({ projectId: "demo-lucarin", firestore: { rules: readFileSync("firestore.rules", "utf8") } });
+  env = await initializeTestEnvironment({ projectId: "demo-lucarin", firestore: { rules: readFileSync("build/test/firestore.rules", "utf8") } });
   await env.withSecurityRulesDisabled(async (c) => {
     const fs = c.firestore();
     await setDoc(doc(fs, "users", "acc"), { name: "عبدالله", role: "accountant", active: true, mustChange: false });
@@ -41,6 +42,7 @@ test("strangers, unverified, impostor owner, inactive and temp-password users se
   await assertFails(getDoc(doc(as("rnd"), "entries", "x")));
   await assertFails(getDoc(doc(as("owner", { ...OWNER_TOKEN, email_verified: false }), "entries", "x")));
   await assertFails(getDoc(doc(as("attacker", OWNER_TOKEN), "entries", "x"))); // سجّل ببريد المالك مسبقًا
+  await assertFails(getDoc(doc(as("owner", { ...OWNER_TOKEN, auth_time: 500 }), "entries", "x"))); // جلسة أقدم من التثبيت
   await assertFails(getDoc(doc(as("off"), "entries", "x")));
   await assertFails(getDoc(doc(as("tmp"), "entries", "x")));
   await assertSucceeds(getDoc(doc(as("tmp"), "users", "tmp")));
@@ -60,6 +62,18 @@ test("accountant posts next number; malformed entries rejected", async () => {
   await bad({ date: "2026-13-01", period: "2026-13" }, "m13");
   await bad({ createdBy: "someone" }, "who");
   await bad({ extra: 1 }, "keys");
+  await bad({ description: { x: 1 } }, "descmap");
+  await bad({ reference: ["a"] }, "reflist");
+  await bad({ createdByName: "المالك" }, "forgedname");
+  await bad({ lines: [ln("1110", 100, 0), { ...ln("3100", 0, 100), desc: { a: 1 } }] }, "linedescmap");
+  // حد التاريخ: حتى شهر للأمام مقبول (ولو في السنة التالية)، وأبعد مرفوض
+  const ahead = (days, seq) => { const d = new Date(Date.now() + days * 864e5).toISOString().slice(0, 10); return { date: d, period: d.slice(0, 7), year: Number(d.slice(0, 4)), number: `JE-${d.slice(0, 4)}-${String(seq).padStart(5, "0")}` }; };
+  const y28 = ahead(28, 1).year, y40 = ahead(40, 1).year;
+  const s28 = y28 === 2026 ? next() : 1;
+  await assertSucceeds(post(fs, "acc", "soon", s28, ahead(28, s28)));
+  if (y28 === 2026) seqNow++;
+  const s40 = y40 === 2026 ? next() : y40 === y28 ? s28 + 1 : 1;
+  await assertFails(post(fs, "acc", "far", s40, ahead(40, s40)));
   await bad({ lines: [ln("1110", 100, 0, "bogus"), ln("3100", 0, 100)] }, "vat");
   await bad({ lines: [ln("1110", 100, 0), { ...ln("3100", 0, 100), x: 1 }] }, "linekeys");
   await bad({ lines: [ln("1110", 50.5, 0), ln("1110", 49.5, 0), ln("3100", 0, 100)] }, "float");
@@ -102,6 +116,16 @@ test("reversal must mirror the original, not precede it, and happen once", async
   const six = Array(6).fill(0).map((_, i) => (i % 2 ? ln("3100", 1, 0) : ln("1110", 0, 1, "standard")));
   await assertFails(rev("r6bad", "e6", { lines: six.map((l, i) => (i === 5 ? { ...l, desc: "x" } : l)), total: 3 }));
   await assertSucceeds(rev("r6", "e6", { lines: six, total: 3 })); seqNow++;
+  // المالك أيضًا: قيد من 6 أسطر وعكسه (أعلى كلفة تقييم للقواعد)
+  const own = owner();
+  const six2 = Array(6).fill(0).map((_, i) => (i % 2 ? ln("3100", 0, 1, "", "بيان سطر طويل نسبيًا للاختبار") : ln("1110", 1, 0, "standard", "بيان")));
+  await assertSucceeds(post(own, "owner", "o6", next(), { lines: six2, total: 3 })); seqNow++;
+  await assertSucceeds(runTransaction(own, async (tx) => {
+    const seq = next();
+    tx.set(doc(own, "counters", "2026"), { last: seq, entryId: "o6r" });
+    tx.set(doc(own, "entries", "o6r"), entry("owner", seq, { reversalOf: "o6", lines: six2.map((l) => ({ ...l, d: l.c, c: l.d })), total: 3 }));
+    tx.update(doc(own, "entries", "o6"), { reversedBy: "o6r" });
+  })); seqNow++;
 });
 
 test("partner reads and requests but cannot post; names cannot be forged", async () => {
@@ -112,6 +136,9 @@ test("partner reads and requests but cannot post; names cannot be forged", async
   await assertSucceeds(req({}));
   await assertFails(req({ name: "عبدالله" }));
   await assertFails(req({ status: "done" }));
+  await assertFails(req({ entryId: { a: 1 } }));
+  await assertFails(req({ entryNumber: ["x"] }));
+  await assertFails(req({ amount: "5" }));
   await assertFails(setDoc(doc(collection(fs, "activity")), { uid: "par", name: "المالك", action: "a", details: "", at: serverTimestamp() }));
   await assertFails(updateDoc(doc(fs, "users", "par"), { role: "accountant" }));
 });

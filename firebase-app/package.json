@@ -6,10 +6,11 @@
     "test": "tests"
   },
   "scripts": {
-    "build": "esbuild src/app.js --bundle --format=esm --minify --target=es2020 --outfile=public/app.js && esbuild src/ledger.js --bundle --format=esm --platform=node --outfile=build/ledger.mjs",
+    "build": "node tools/build.mjs",
     "test": "npm run build && node --test tests/ledger.test.mjs",
-    "test:rules": "node tools/gen-rules.mjs owner && firebase emulators:exec --only firestore --project demo-lucarin \"node --test tests/rules.test.mjs\"",
-    "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-lucarin \"bash tests/e2e-run.sh\""
+    "test:rules": "node tools/gen-rules.mjs --test owner build/test 1000 && firebase emulators:exec --only firestore --project demo-lucarin \"node --test tests/rules.test.mjs\"",
+    "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-lucarin \"bash tests/e2e-run.sh\"",
+    "check-deploy": "node tools/check-deploy.mjs"
   },
   "license": "ISC",
   "dependencies": {
@@ -19,7 +20,7 @@
   "type": "module",
   "devDependencies": {
     "firebase-tools": "^15.38.1",
-    "@firebase/rules-unit-testing": "^5.0.2",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "esbuild": "^0.28.2"
   }
 }
