@@ -2,12 +2,13 @@
 // كل المبالغ أعداد صحيحة بالهللة لتجنّب أخطاء الكسور العشرية.
 import CHART_DATA from "./chart-data.json";
 
-export const VAT_RATE_BP = 1500; // 15% بنقاط الأساس
+export const VAT_RATE_BP = 1500;
+export const MAX_LINES = 6; // نفس الحد في قواعد الأمان // 15% بنقاط الأساس
 export const CODES = {
   CASH: "1101", PETTY: "1102", BANK: "1110", SAVINGS_BANK: "1120", RECEIVABLES: "1130",
   PREPAID: "1150", SUPPLIER_ADV: "1155", INPUT_VAT: "1160", PAYABLES: "2110", ACCRUED: "2130",
   OUTPUT_VAT: "2120", CAPITAL: "3100", STATUTORY: "3200", RESERVE: "3300", RETAINED: "3400",
-  PARTNERS: "3500",
+  PARTNERS: "3500", ZAKAT_PAYABLE: "2160", VAT_NET: "2125",
 };
 export const CASH_CODES = ["1101", "1102", "1110"];
 const VAT_ROLE = { "1160": "input", "2120": "output" };
@@ -38,13 +39,15 @@ export const accountLabel = (code) => { const a = ACCOUNTS.get(code); return a ?
 
 // ------------------------------------------------------------------ المبالغ
 export function parseAmount(v) {
-  // يقبل الأرقام العربية والفواصل. يرجع هللات صحيحة أو NaN
+  // يقبل الأرقام العربية، والفاصلة للآلاف فقط في مجموعات من ثلاث خانات (1,500.50). يرجع هللات صحيحة أو NaN
   if (typeof v === "number") v = String(v);
   if (v == null) return NaN;
-  let s = String(v).trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[٬,\s]/g, "").replace("٫", ".");
+  let s = String(v).trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٬/g, ",").replace(/٫/g, ".").replace(/\s/g, "");
   if (s === "") return 0;
-  if (!/^\d{1,13}(\.\d{0,2})?$/.test(s)) return NaN;
+  if (!/^(\d{1,3}(,\d{3})+|\d{1,13})(\.\d{1,2})?$/.test(s)) return NaN;
+  s = s.replace(/,/g, "");
   const [i, f = ""] = s.split(".");
+  if (i.length > 13) return NaN;
   return Number(i) * 100 + Number((f + "00").slice(0, 2));
 }
 export function fmt(h, { blankZero = false } = {}) {
@@ -74,25 +77,29 @@ export function validDate(s) {
 }
 
 // ------------------------------------------------------------------ التحقق من القيد
-export function validateEntry({ date, description, lines }) {
+// نفس القائمة في قواعد الأمان (tools/firestore.rules.tpl)
+export const VAT_TAGS = new Set(["", "standard", "zero", "export", "exempt", "import", "reverse_charge", "out_of_scope"]);
+export function validateEntry({ date, description, lines }, { allowFuture = false } = {}) {
   const errors = [];
   if (!validDate(date)) errors.push("التاريخ غير صحيح.");
   else {
     const y = Number(date.slice(0, 4));
     const maxDate = addDays(today(), 31);
     if (y < 2020) errors.push("لا يُقبل تاريخ قبل 2020.");
-    if (date > maxDate) errors.push("لا يُقبل تاريخ بعد أكثر من شهر من اليوم.");
+    if (!allowFuture && date > maxDate) errors.push("لا يُقبل تاريخ بعد أكثر من شهر من اليوم.");
   }
   if (!description || !description.trim()) errors.push("البيان مطلوب.");
   if (!Array.isArray(lines) || lines.length < 2) errors.push("القيد المزدوج يحتاج سطرين على الأقل.");
-  if (lines && lines.length > 40) errors.push("الحد الأقصى 40 سطرًا في القيد.");
+  if (lines && lines.length > MAX_LINES) errors.push(`الحد الأقصى ${MAX_LINES} سطرًا في القيد.`);
   let td = 0, tc = 0;
   (lines || []).forEach((l, i) => {
     const n = i + 1;
     const a = ACCOUNTS.get(l.a);
+    if (!l || typeof l !== "object") { errors.push(`السطر ${n}: غير صالح.`); return; }
     if (!a) errors.push(`السطر ${n}: الحساب غير موجود.`);
     else if (!a.postable) errors.push(`السطر ${n}: الحساب ${a.name} حساب رئيسي لا يقبل الترحيل.`);
     const d = l.d || 0, c = l.c || 0;
+    if (!VAT_TAGS.has(l.vat || "")) errors.push(`السطر ${n}: نوع ضريبة غير معروف (${l.vat}).`);
     if (!Number.isInteger(d) || !Number.isInteger(c) || d < 0 || c < 0) errors.push(`السطر ${n}: مبلغ غير صحيح.`);
     else if ((d > 0) === (c > 0)) errors.push(`السطر ${n}: يكون السطر مدينًا أو دائنًا فقط، بمبلغ أكبر من صفر.`);
     td += d; tc += c;
@@ -107,11 +114,15 @@ const L = (a, d = 0, c = 0, vat = "", desc = "") => ({ a, d, c, vat, desc });
 // ------------------------------------------------------------------ العمليات الجاهزة
 // الضيافة والترفيه والوقود: لا تُسترد ضريبتها (المادة 50 من اللائحة التنفيذية لنظام ضريبة القيمة المضافة)
 export const NON_RECOVERABLE = new Set(["5221", "5224"]);
+// بنود لا تحمل ضريبة قيمة مضافة أصلًا (رواتب، تأمينات، إهلاك، زكاة، تمويل…): النموذج يختار «بلا ضريبة» تلقائيًا
+export const NO_VAT = new Set(["5201", "5202", "5208", "5209", "5227", "5300", "5900"]);
 export function expenseLines({ account, amount, vat, paidFrom }) {
   const a = ACCOUNTS.get(account);
   if (!a || a.type !== "expense") throw new Error("اختر بند مصروف صحيح.");
+  if (NO_VAT.has(account) && vat !== "none") throw new Error(`بند «${a.name}» لا يحمل ضريبة قيمة مضافة. اختر «بلا ضريبة».`);
   if (vat === "reverse_charge") {
     const v = vatOn(amount);
+    if (NON_RECOVERABLE.has(account)) return [L(account, amount + v, 0, ""), L(paidFrom, 0, amount), L(CODES.OUTPUT_VAT, 0, v)];
     return [L(account, amount, 0, "reverse_charge"), L(CODES.INPUT_VAT, v, 0), L(paidFrom, 0, amount), L(CODES.OUTPUT_VAT, 0, v)];
   }
   let net = amount, v = 0;
@@ -128,7 +139,8 @@ export function expenseLines({ account, amount, vat, paidFrom }) {
   return lines;
 }
 export function otherPaymentLines({ kind, amount, vat, paidFrom }) {
-  if (![CODES.PARTNERS, CODES.SUPPLIER_ADV, CODES.PREPAID].includes(kind)) throw new Error("نوع دفعة غير معروف.");
+  if (![CODES.PARTNERS, CODES.SUPPLIER_ADV, CODES.PREPAID, CODES.ZAKAT_PAYABLE, CODES.VAT_NET].includes(kind)) throw new Error("نوع دفعة غير معروف.");
+  if ((kind === CODES.ZAKAT_PAYABLE || kind === CODES.VAT_NET) && vat !== "none") throw new Error("سداد الزكاة أو الضريبة للهيئة بلا ضريبة.");
   if (kind === CODES.PARTNERS && vat !== "none") throw new Error("مسحوبات الملاك لا تحمل ضريبة مدخلات.");
   if (kind === CODES.SUPPLIER_ADV && vat !== "none") throw new Error("الدفعة المقدمة لمورد خارجي بلا ضريبة؛ ضريبة البضاعة المستوردة تُدفع في الجمارك عند الاستلام.");
   let net = amount, v = 0;
@@ -153,7 +165,8 @@ export function savingsLines({ kind, amount }) {
     ? [L(CODES.RETAINED, amount), L(CODES.RESERVE, 0, amount)]
     : [L(CODES.SAVINGS_BANK, amount), L(CODES.BANK, 0, amount)];
 }
-export function reversalLines(entry) {
+export function reversalLines(entry, date) {
+  if (date && date < entry.date) throw new Error("تاريخ القيد العكسي لا يكون قبل تاريخ القيد الأصلي.");
   if (entry.reversalOf) throw new Error("لا يُعكس القيد العكسي؛ أنشئ قيدًا صحيحًا جديدًا.");
   if (entry.reversedBy) throw new Error("هذا القيد معكوس مسبقًا.");
   if (entry.isClosing) throw new Error("قيد الإقفال لا يُعكس من هنا.");
@@ -224,7 +237,6 @@ export function trialBalance(entries, start, end) {
       const code = pl && e.date < fyStart ? CODES.RETAINED : l.a;
       const r = row(code);
       if (start && e.date < start) r.opening += net(l);
-      else if (pl && e.date < fyStart) r.opening += net(l);
       else { r.d += l.d || 0; r.c += l.c || 0; }
     }
   }

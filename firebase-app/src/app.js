@@ -12,7 +12,7 @@ const isOwner = () => S.profile?.role === "owner";
 const ROLE = { owner: "المالك", accountant: "محاسب", partner: "شريك مطّلع" };
 
 // ------------------------------------------------------------------ التنبيهات
-let flash = null;
+let flash = null, flashKeep = false;
 function notify(type, text) { flash = { type, text }; showFlash(); }
 function showFlash() {
   const box = document.getElementById("flash");
@@ -27,6 +27,12 @@ const friendly = (e) => {
   if (m.includes("email-already-in-use")) return "هذا البريد مسجّل مسبقًا.";
   if (m.includes("permission-denied")) return "ليست لديك صلاحية لهذه العملية.";
   if (m.includes("unavailable") || m.includes("network")) return "لا يوجد اتصال بالإنترنت. حاول مرة أخرى.";
+  if (m.includes("invalid-email")) return "البريد الإلكتروني غير صحيح.";
+  if (m.includes("missing-password")) return "اكتب كلمة المرور.";
+  if (m.includes("requires-recent-login")) return "سجّل الدخول من جديد ثم أعد المحاولة.";
+  if (m.includes("resource-exhausted") || /quota/i.test(e?.message || "")) return "تجاوز النظام الحد اليومي المجاني من العمليات. يعود العمل تلقائيًا غدًا.";
+  if (m.includes("user-disabled")) return "هذا الحساب موقوف.";
+  if (m.startsWith("auth/") || m.startsWith("firestore/")) return `تعذّرت العملية (${m}).`;
   return e?.message || "حدث خطأ غير متوقع.";
 };
 
@@ -89,10 +95,10 @@ function entriesTable(list, { actions = true } = {}) {
     if (actions) {
       if (e.reversalOf) act = `<small class="muted">قيد عكسي</small>`;
       else if (e.reversedBy) act = `<small class="muted">معكوس</small>`;
-      else if (canEdit()) act = `<button class="btn-link" data-act="reverse" data-id="${e.id}">عكس</button>`;
-      else act = `<a href="#/requests?entry=${e.id}"><small>طلب تعديل</small></a>`;
+      else if (canEdit()) act = `<button class="btn-link" data-act="reverse" data-id="${esc(e.id)}">عكس</button>`;
+      else act = `<a href="#/requests?entry=${esc(e.id)}"><small>طلب تعديل</small></a>`;
     }
-    return `<tr><td class="nowrap">${esc(e.number)}</td><td class="nowrap">${e.date}</td><td>${esc(e.description)}${e.reference ? `<br><small class="muted">${esc(e.reference)}</small>` : ""}<br><small class="muted">${esc(e.createdByName || "")}</small></td><td><small>${lines}</small></td><td class="num">${L.fmt(e.total)}</td>${actions ? `<td class="no-print">${act}</td>` : ""}</tr>`;
+    return `<tr><td class="nowrap">${esc(e.number)}</td><td class="nowrap">${esc(e.date)}</td><td>${esc(e.description)}${e.reference ? `<br><small class="muted">${esc(e.reference)}</small>` : ""}<br><small class="muted">${esc(e.createdByName || "")}</small></td><td><small>${lines}</small></td><td class="num">${L.fmt(e.total)}</td>${actions ? `<td class="no-print">${act}</td>` : ""}</tr>`;
   }).join("");
   return `<div class="card table-wrap"><table><thead><tr><th>رقم القيد</th><th>التاريخ</th><th>البيان</th><th>الحسابات</th><th class="num">المبلغ</th>${actions ? "<th class=\"no-print\"></th>" : ""}</tr></thead><tbody>${rows || `<tr><td colspan="6" class="muted">لا توجد قيود بعد.</td></tr>`}</tbody></table></div>`;
 }
@@ -145,7 +151,7 @@ const PAGES = {
       + field("دُفع من", select("paidFrom", [...CASH_OPTS(), ...accountOptions((a) => ["2110", "2130"].includes(a.code))], "1101"))
       + textInput("description", "البيان") + textInput("reference", "رقم الفاتورة/السند"), "حفظ المصروف");
     const other = form("other", "مدفوعات ليست مصروفًا",
-      field("التاريخ", dateInput()) + field("نوع الدفعة", select("kind", [["3500", "مسحوبات الملاك (مصروف شخصي للملاك)"], ["1155", "دفعة مقدمة لمورد (عربون قبل استلام البضاعة)"], ["1150", "مصروف مدفوع مقدمًا عن فترة قادمة (إيجار مثلًا)"]]))
+      field("التاريخ", dateInput()) + field("نوع الدفعة", select("kind", [["3500", "مسحوبات الملاك (مصروف شخصي للملاك)"], ["1155", "دفعة مقدمة لمورد (عربون قبل استلام البضاعة)"], ["1150", "مصروف مدفوع مقدمًا عن فترة قادمة (إيجار مثلًا)"], ["2160", "سداد الزكاة المستحقة للهيئة"], ["2125", "سداد ضريبة القيمة المضافة المستحقة للهيئة"]]))
       + amountInput() + field("ضريبة القيمة المضافة", select("vat", [["none", "بلا ضريبة"], ["standard_exclusive", "فاتورة ضريبية 15% والمبلغ قبل الضريبة"], ["standard_inclusive", "فاتورة ضريبية 15% والمبلغ شامل الضريبة"]]), "المسحوبات الشخصية وعربون المورد الخارجي بلا ضريبة.")
       + field("دُفع من", select("paidFrom", CASH_OPTS(), "1110")) + textInput("description", "البيان", true) + textInput("reference", "المرجع"), "حفظ الدفعة",
       `<p class="hint">الإيجار المدفوع مقدمًا: سجّل كل شهر مصروف الإيجار من حساب «مصروفات مدفوعة مقدمًا» (1150) بقيد يومية حتى يظهر الربح صحيحًا.</p>`);
@@ -235,20 +241,20 @@ const PAGES = {
     const status = { pending: ["pill-wait", "بانتظار المحاسب"], done: ["pill-ok", "تم التنفيذ"], rejected: ["pill-no", "مرفوض"] };
     const rows = S.requests.map((r) => `<tr><td class="nowrap">${fmtTime(r.createdAt)}</td><td>${esc(r.name)}</td><td>${{ add: "إضافة", edit: "تعديل قيد", other: "أخرى" }[r.kind] || ""}${r.entryNumber ? `<br><small>${esc(r.entryNumber)}</small>` : ""}</td><td>${esc(r.details)}${r.amount ? `<br>${money(r.amount)}` : ""}</td>
       <td><span class="pill ${status[r.status][0]}">${status[r.status][1]}</span>${r.note ? `<br><small>${esc(r.note)}</small>` : ""}${r.decidedByName ? `<br><small class="muted">${esc(r.decidedByName)}</small>` : ""}</td>
-      <td class="no-print">${canEdit() && r.status === "pending" ? `<button class="btn btn-sm" data-act="decide" data-id="${r.id}" data-status="done">تم التنفيذ</button> <button class="btn btn-light btn-sm" data-act="decide" data-id="${r.id}" data-status="rejected">رفض</button>` : ""}</td></tr>`).join("");
+      <td class="no-print">${canEdit() && r.status === "pending" ? `<button class="btn btn-sm" data-act="decide" data-id="${esc(r.id)}" data-status="done">تم التنفيذ</button> <button class="btn btn-light btn-sm" data-act="decide" data-id="${esc(r.id)}" data-status="rejected">رفض</button>` : ""}</td></tr>`).join("");
     return `<h1>✉ طلبات الإضافة والتعديل</h1><p class="subtitle">الشركاء يرسلون طلباتهم، والمحاسب ينفذها ويسجّل قراره.</p>${canEdit() ? "" : f}
       <div class="card table-wrap"><table><thead><tr><th>التاريخ</th><th>من</th><th>النوع</th><th>التفاصيل</th><th>الحالة</th><th class="no-print"></th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="muted">لا توجد طلبات.</td></tr>`}</tbody></table></div>`;
   },
 
   activity() {
     const rows = S.activity.map((a) => `<tr><td class="nowrap">${fmtTime(a.at)}</td><td>${esc(a.name)}</td><td>${esc(a.action)}</td><td>${esc(a.details || "")}</td></tr>`).join("");
-    return `<h1>⟲ سجل التعديلات</h1><p class="subtitle">كل عملية حفظ أو عكس أو قرار، ولا يمكن حذف السجل أو تعديله. يعرض آخر 300 عملية.</p><div class="card table-wrap"><table><thead><tr><th>الوقت</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">لا توجد عمليات بعد.</td></tr>`}</tbody></table></div>`;
+    return `<h1>⟲ سجل التعديلات</h1><p class="subtitle">كل عملية حفظ أو عكس أو قرار، ولا يمكن حذف السجل أو تعديله. يعرض آخر 150 عملية.</p><div class="card table-wrap"><table><thead><tr><th>الوقت</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">لا توجد عمليات بعد.</td></tr>`}</tbody></table></div>`;
   },
 
   users() {
     if (!isOwner()) return notFound();
     const rows = S.users.map((u) => `<tr><td>${esc(u.name)}</td><td class="num">${esc(u.email)}</td><td>${ROLE[u.role]}</td><td>${u.active ? `<span class="pill pill-ok">فعّال</span>` : `<span class="pill pill-no">موقوف</span>`}${u.mustChange ? `<br><small class="muted">لم يغيّر كلمة المرور المؤقتة</small>` : ""}</td>
-      <td class="no-print"><button class="btn-link" data-act="role" data-id="${u.id}">${u.role === "accountant" ? "اجعله شريكًا مطّلعًا" : "اجعله محاسبًا"}</button> · <button class="btn-link" data-act="toggle" data-id="${u.id}">${u.active ? "إيقاف" : "تفعيل"}</button> · <button class="btn-link" data-act="resetpw" data-id="${u.id}">إرسال رابط كلمة مرور جديدة</button></td></tr>`).join("");
+      <td class="no-print"><button class="btn-link" data-act="role" data-id="${esc(u.id)}">${u.role === "accountant" ? "اجعله شريكًا مطّلعًا" : "اجعله محاسبًا"}</button> · <button class="btn-link" data-act="toggle" data-id="${esc(u.id)}">${u.active ? "إيقاف" : "تفعيل"}</button> · <button class="btn-link" data-act="resetpw" data-id="${esc(u.id)}">إرسال رابط كلمة مرور جديدة</button></td></tr>`).join("");
     const f = `<form class="card" data-form="user" novalidate><h2>إضافة حساب شريك</h2><div class="form-grid">${textInput("name", "الاسم", true)}${field("البريد الإلكتروني", `<input type="email" name="email" required class="form-control num">`)}${field("الدور", select("role", [["partner", "شريك مطّلع (يشاهد ويرسل طلبات)"], ["accountant", "محاسب (يضيف القيود)"]]))}</div>
       <p class="hint">تُنشأ كلمة مرور مؤقتة تظهر لك مرة واحدة. أرسلها للشريك (واتساب مثلًا)، وسيُطلب منه تغييرها عند أول دخول.</p><button class="btn">إنشاء الحساب</button></form>`;
     return `<h1>👤 حسابات الشركاء</h1><p class="subtitle">أنت وحدك تضيف الحسابات وتغيّر الأدوار. المحاسب لا يستطيع تعديل الحسابات أو الصلاحيات.</p>${f}<div class="card table-wrap"><table><thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الحالة</th><th class="no-print"></th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">لا حسابات بعد.</td></tr>`}</tbody></table></div>`;
@@ -273,7 +279,7 @@ const fmtTime = (t) => { const d = t?.toDate ? t.toDate() : t ? new Date(t) : nu
 function statementTable(st) {
   return `<table><thead><tr><th>التاريخ</th><th>رقم القيد</th><th>البيان</th><th class="num">مدين</th><th class="num">دائن</th><th class="num">الرصيد</th></tr></thead><tbody>
     <tr class="subtotal"><td colspan="5">الرصيد الافتتاحي</td><td class="num">${L.fmt(st.opening)}</td></tr>
-    ${st.rows.map((m) => `<tr><td class="nowrap">${m.date}</td><td class="nowrap">${esc(m.number)}</td><td>${esc(m.description)}</td><td class="num">${L.fmt(m.d, { blankZero: true })}</td><td class="num">${L.fmt(m.c, { blankZero: true })}</td><td class="num">${L.fmt(m.balance)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">لا حركات في هذه الفترة.</td></tr>`}
+    ${st.rows.map((m) => `<tr><td class="nowrap">${esc(m.date)}</td><td class="nowrap">${esc(m.number)}</td><td>${esc(m.description)}</td><td class="num">${L.fmt(m.d, { blankZero: true })}</td><td class="num">${L.fmt(m.c, { blankZero: true })}</td><td class="num">${L.fmt(m.balance)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">لا حركات في هذه الفترة.</td></tr>`}
     </tbody><tfoot><tr><td colspan="5">الرصيد الختامي</td><td class="num">${L.fmt(st.closing)}</td></tr></tfoot></table>`;
 }
 const sec = (s, totalLabel) => !s.lines.length && !totalLabel ? "" : `<tr class="group"><td colspan="2">${s.title}</td></tr>` + s.lines.map((l) => `<tr><td class="indent">${l.code ? `<a href="#/account/${l.code}">${esc(l.label)}</a>` : esc(l.label)}</td><td class="num">${L.fmt(l.amount)}</td></tr>`).join("") + (totalLabel ? `<tr class="subtotal"><td>${totalLabel}</td><td class="num">${L.fmt(s.total)}</td></tr>` : "");
@@ -336,20 +342,25 @@ function render() {
   const { path, page, arg } = route();
   const fn = PAGES[page];
   const active = page === "report" ? path : page === "account" ? "accounts" : page;
-  // حفظ ما كتبه المستخدم في النماذج حتى لا يضيع عند تحديث البيانات
-  const kept = {};
-  app.querySelectorAll("form[data-form]").forEach((f) => { kept[f.dataset.form] = { id: f.dataset.id, values: [...f.elements].filter((e) => e.name && e.type !== "file").map((e) => [e.name, e.value]) }; });
+  // نفس الصفحة: نُبقي النماذج نفسها (بما كتبه المستخدم وأسطره ومعرّف الحفظ) ونحدّث الباقي فقط
+  const samePage = renderedPath === location.hash;
+  const keep = samePage ? [...app.querySelectorAll("form[data-form]")] : [];
+  const focused = document.activeElement;
+  const sel = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const y = window.scrollY;
-  app.innerHTML = shell(active, fn ? (S.ready.entries ? fn(arg) : `<p class="muted">جارٍ تحميل البيانات…</p>`) : notFound());
-  app.querySelectorAll("form[data-form]").forEach((f) => {
-    const k = kept[f.dataset.form];
-    if (!k) return;
-    if (k.id) f.dataset.id = k.id;
-    for (const [n, v] of k.values) if (f.elements[n]) f.elements[n].value = v;
-  });
+  const tpl = document.createElement("div");
+  tpl.innerHTML = shell(active, fn ? (S.ready.entries || page === "password" ? fn(arg) : `<p class="muted">جارٍ تحميل البيانات…</p>`) : notFound());
+  for (const old of keep) {
+    const fresh = tpl.querySelector(`form[data-form="${old.dataset.form}"]`);
+    if (fresh) fresh.replaceWith(old);
+  }
+  const navOpen = document.getElementById("nav-toggle")?.checked;
+  app.replaceChildren(...tpl.childNodes);
+  if (navOpen) document.getElementById("nav-toggle").checked = true;
+  if (focused && app.contains(focused)) { focused.focus({ preventScroll: true }); if (sel) try { focused.setSelectionRange(...sel); } catch { /* نوع الحقل لا يدعم */ } }
   updateJournalTotals();
   showFlash();
-  if (renderedPath === location.hash) window.scrollTo(0, y);
+  if (samePage) window.scrollTo(0, y);
   renderedPath = location.hash;
 }
 let renderedPath = "";
@@ -402,7 +413,7 @@ const HANDLERS = {
     const year = Number(val(f, "year")), month = Number(val(f, "month"));
     if (!(year >= 2020 && year <= 2100)) throw new Error("السنة بين 2020 و2100.");
     const existed = await db.savePlan(S.profile, { kind: val(f, "kind"), account: val(f, "account"), year, month, amount, note: val(f, "note") });
-    notify("success", (existed ? "حُدِّث" : "أُضيف") + " المبلغ المخطط.");
+    notify("success", (existed ? "حُدِّث" : "أُضيف") + " المبلغ المخطط."); flashKeep = true;
     location.hash = `#/budget?year=${year}&month=${month}&kind=${val(f, "kind")}`;
   },
   async request(f) {
@@ -428,7 +439,8 @@ const HANDLERS = {
     if (n1 !== val(f, "new2")) throw new Error("كلمتا المرور غير متطابقتين.");
     await db.changePassword(f.elements.old.value, n1);
     S.profile.mustChange = false;
-    notify("success", "تم تغيير كلمة المرور.");
+    startData();
+    notify("success", "تم تغيير كلمة المرور."); flashKeep = true;
     location.hash = "#/dashboard";
   },
   period(f) { const [base] = location.hash.split("?"); const q = new URLSearchParams(new FormData(f)); location.hash = `${base}?${q}`; },
@@ -452,6 +464,14 @@ app.addEventListener("submit", async (ev) => {
   try { await h(f); } catch (e) { notify("error", "لم يُحفظ: " + friendly(e)); }
   finally { if (btn) btn.disabled = false; }
 });
+app.addEventListener("change", (ev) => {
+  const f = ev.target.closest('form[data-form="expense"]');
+  if (f && ev.target.name === "account") f.elements.vat.value = L.NO_VAT.has(ev.target.value) ? "none" : "standard_exclusive";
+});
+// خروج تلقائي بعد 30 دقيقة بلا استخدام
+let idleTimer;
+const resetIdle = () => { clearTimeout(idleTimer); if (S.profile) idleTimer = setTimeout(() => db.logout(), 30 * 60 * 1000); };
+["click", "keydown", "touchstart"].forEach((t) => window.addEventListener(t, resetIdle, { passive: true }));
 app.addEventListener("input", (ev) => { if (ev.target.closest('form[data-form="journal"]')) updateJournalTotals(); });
 app.addEventListener("keydown", (ev) => { if (ev.target.matches(".nav-button") && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); document.getElementById("nav-toggle").click(); } });
 app.addEventListener("click", async (ev) => {
@@ -463,13 +483,14 @@ app.addEventListener("click", async (ev) => {
     else if (act === "print") { window.print(); }
     else if (act === "addline") {
       const tb = t.closest("form").querySelector("tbody"); const i = tb.rows.length;
-      if (i >= 40) return;
+      if (i >= L.MAX_LINES) return notify("info", `الحد الأقصى ${L.MAX_LINES} سطرًا في القيد.`);
       tb.insertAdjacentHTML("beforeend", `<tr><td>${select("acc" + i, [["", "اختر الحساب"], ...accountOptions(() => true)])}</td><td><input name="d${i}" inputmode="decimal" class="form-control num"></td><td><input name="c${i}" inputmode="decimal" class="form-control num"></td></tr>`);
     } else if (act === "reverse") {
       const e = S.entries.find((x) => x.id === t.dataset.id);
       const date = prompt(`عكس القيد ${e.number}\nتاريخ القيد العكسي (YYYY-MM-DD):`, L.today());
       if (date === null) return;
       if (!L.validDate(date.trim())) throw new Error("تاريخ غير صحيح.");
+      if (date.trim() < e.date) throw new Error("تاريخ القيد العكسي لا يكون قبل تاريخ القيد الأصلي.");
       const reason = prompt("سبب العكس (اختياري):", "") ?? "";
       const r = await db.reverseEntry(S.profile, e, date.trim(), reason.trim());
       notify("success", `عُكس القيد ${e.number} بالقيد ${r.number}. أدخل الآن القيد الصحيح إن لزم.`);
@@ -492,7 +513,7 @@ app.addEventListener("click", async (ev) => {
       await db.resetPasswordEmail(u.email);
       notify("success", `أُرسل رابط تعيين كلمة المرور إلى ${u.email}.`);
     } else if (act === "csv") {
-      const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const q = (v) => { let t = String(v ?? ""); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
       const rows = [["رقم القيد", "التاريخ", "البيان", "المرجع", "رمز الحساب", "اسم الحساب", "مدين", "دائن", "فئة الضريبة", "أدخله"]];
       for (const e of L.sortEntries(S.entries)) for (const l of e.lines) rows.push([e.number, e.date, e.description, e.reference, l.a, L.ACCOUNTS.get(l.a)?.name, ((l.d || 0) / 100).toFixed(2), ((l.c || 0) / 100).toFixed(2), l.vat, e.createdByName]);
       const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -517,7 +538,7 @@ app.addEventListener("change", async (ev) => {
   } catch (e) { notify("error", "تعذّر الاستيراد: " + friendly(e)); }
   ev.target.value = "";
 });
-window.addEventListener("hashchange", () => { flash = null; render(); });
+window.addEventListener("hashchange", () => { if (flashKeep) flashKeep = false; else flash = null; render(); });
 
 // ------------------------------------------------------------------ الدخول
 function loginPage(mode = "login", message = "") {
@@ -567,8 +588,8 @@ function startData() {
   unsubs = [
     db.subscribe("entries", (v) => { S.entries = v; S.ready.entries = true; scheduleRender(); }),
     db.subscribe("plans", (v) => { S.plans = v; scheduleRender(); }),
-    db.subscribe("requests", (v) => { S.requests = v; scheduleRender(); }, { order: "createdAt", max: 300 }),
-    db.subscribe("activity", (v) => { S.activity = v; scheduleRender(); }, { order: "at", max: 300 }),
+    db.subscribe("requests", (v) => { S.requests = v; scheduleRender(); }, { order: "createdAt", max: 100 }),
+    db.subscribe("activity", (v) => { S.activity = v; scheduleRender(); }, { order: "at", max: 150 }),
   ];
   if (isOwner()) unsubs.push(db.subscribe("users", (v) => { S.users = v.sort((a, b) => (a.name < b.name ? -1 : 1)); scheduleRender(); }));
 }
@@ -587,8 +608,14 @@ async function main() {
           <button class="btn" data-auth-act="reload">تم التأكيد</button> <button class="btn btn-light" data-auth-act="verify">إعادة إرسال الرابط</button> <button class="btn-link" data-auth-act="logout">خروج</button></div></div></div>`;
         return;
       }
+      if (p.role === "owner" && !p.pinned) {
+        app.innerHTML = `<div class="auth-page"><div class="auth-box"><div class="card"><h2>حسابك جاهز ✓</h2><p>بقيت خطوة تفعيل صلاحية المالك مرة واحدة. أرسل لمساعد المشروع هذا الرمز:</p><p class="num"><strong>${esc(user.uid)}</strong></p><button class="btn-link" data-auth-act="logout">خروج</button></div></div></div>`;
+        return;
+      }
       S.profile = p;
-      startData();
+      resetIdle();
+      // صاحب كلمة المرور المؤقتة لا يرى البيانات حتى يغيّرها (وقواعد الأمان تمنعه أيضًا)
+      if (!p.mustChange) startData();
       render();
     } catch (e) { await db.logout(); loginPage("login", esc(friendly(e))); }
   });

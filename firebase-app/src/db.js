@@ -5,12 +5,13 @@ import {
   sendEmailVerification, updatePassword, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential,
 } from "firebase/auth";
 import {
-  initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot,
+  initializeFirestore, connectFirestoreEmulator, persistentLocalCache, terminate, clearIndexedDbPersistence, persistentMultipleTabManager, collection, doc, onSnapshot,
   runTransaction, setDoc, updateDoc, serverTimestamp, query, orderBy, limit, getDocs, writeBatch, getDoc,
 } from "firebase/firestore";
 import { validateEntry, reversalLines, entryTotal, fmt, today } from "./ledger.js";
 
-export const OWNER_EMAIL = "m.alalshaikh@lucarin.com";
+import { OWNER_UID, OWNER_EMAIL, OWNER_NAME } from "./owner.js";
+export { OWNER_EMAIL };
 let app, auth, db, config;
 
 // التشغيل المحلي للاختبار (localhost) يستخدم محاكيات Firebase ولا يلمس البيانات الحقيقية
@@ -33,7 +34,13 @@ export async function init() {
 // ------------------------------------------------------------------ الدخول والصلاحيات
 export const onAuth = (cb) => onAuthStateChanged(auth, cb);
 export const login = (email, pw) => signInWithEmailAndPassword(auth, email.trim(), pw);
-export const logout = () => signOut(auth);
+/** الخروج يمسح نسخة البيانات المحفوظة على الجهاز (مهم للأجهزة المشتركة). */
+export async function logout() {
+  await signOut(auth);
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* يُمسح عند إعادة التحميل */ }
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* لا يوجد */ }
+  location.reload();
+}
 export const currentUser = () => auth.currentUser;
 export async function registerOwner(email, pw) {
   if (email.trim().toLowerCase() !== OWNER_EMAIL) throw new Error("إنشاء الحساب من هنا لمالك النظام فقط. حسابات الشركاء يضيفها المالك.");
@@ -58,7 +65,8 @@ export async function loadProfile(user) {
     const claims = (await user.getIdTokenResult()).claims;
     if (!claims.email_verified) { await user.reload(); if (auth.currentUser.emailVerified) await auth.currentUser.getIdToken(true); }
     user = auth.currentUser;
-    return { uid: user.uid, email: user.email, name: "محمد الشيخ (المالك)", role: "owner", verified: user.emailVerified, active: true };
+    // صلاحية المالك مربوطة بمعرّف حساب ثابت في قواعد الأمان (لا تكفي ملكية البريد وحدها)
+    return { uid: user.uid, email: user.email, name: OWNER_NAME, role: "owner", verified: user.emailVerified, pinned: user.uid === OWNER_UID, active: true };
   }
   const snap = await getDoc(doc(db, "users", user.uid));
   if (!snap.exists() || !snap.data().active) return null;
@@ -93,6 +101,7 @@ export async function saveEntry(profile, id, { date, description, reference = ""
       original = o.data();
       if (original.reversedBy) throw new Error("هذا القيد معكوس مسبقًا.");
     }
+    if (original && date < original.date) throw new Error("تاريخ القيد العكسي لا يكون قبل تاريخ القيد الأصلي.");
     const c = await tx.get(counterRef);
     const last = (c.exists() ? c.data().last : 0) + 1;
     const number = `JE-${year}-${String(last).padStart(5, "0")}`;
@@ -103,7 +112,7 @@ export async function saveEntry(profile, id, { date, description, reference = ""
       createdBy: profile.uid, createdByName: profile.name, createdAt: serverTimestamp(),
       reversalOf, reversedBy: null, isClosing: false,
     };
-    tx.set(counterRef, { last });
+    tx.set(counterRef, { last, entryId: id });
     tx.set(entryRef, data);
     if (origRef) tx.update(origRef, { reversedBy: id });
     const act = reversalOf
@@ -114,7 +123,7 @@ export async function saveEntry(profile, id, { date, description, reference = ""
   });
 }
 export function reverseEntry(profile, entry, date, reason) {
-  const lines = reversalLines(entry);
+  const lines = reversalLines(entry, date);
   const desc = `عكس القيد ${entry.number}` + (reason ? `: ${reason}` : "");
   return saveEntry(profile, newId(), { date, description: desc, reference: entry.number, lines }, { reversalOf: entry.id });
 }
@@ -185,30 +194,62 @@ export async function exportBackup() {
   }
   return out;
 }
-/** استيراد القيود من نسخة احتياطية أو من النظام القديم. لا يستبدل قيودًا موجودة. */
+/**
+ * استيراد القيود من نسخة احتياطية أو من النظام القديم. يُفحص الملف كاملًا قبل كتابة أي شيء،
+ * ولا يستبدل قيودًا موجودة ولا يكرر أرقامها. قيود الإقفال وعكسها لا تُستورد (القوائم ترحّل الأرباح عرضًا).
+ */
 export async function importEntries(profile, entries, plans = []) {
   if (profile.role !== "owner") throw new Error("الاستيراد للمالك فقط.");
-  const existing = new Set((await getDocs(collection(db, "entries"))).docs.map((d) => d.id));
-  const counters = {};
-  let added = 0, batch = writeBatch(db), n = 0;
-  const flush = async () => { if (n) { await batch.commit(); batch = writeBatch(db); n = 0; } };
+  const existingSnap = await getDocs(collection(db, "entries"));
+  const existing = new Map(existingSnap.docs.map((d) => [d.id, d.data().number]));
+  const usedNumbers = new Map([...existing].map(([id, n]) => [n, id]));
+  const closingIds = new Set(entries.filter((e) => e.isClosing).map((e) => e.id));
+  const max = today();
+  const toWrite = [], counters = {}, errors = [];
   for (const e of entries) {
-    const errs = validateEntry({ ...e, date: e.date > today() ? today() : e.date });
-    if (errs.length) throw new Error(`القيد ${e.number}: ${errs.join(" ")}`);
+    if (e.isClosing || closingIds.has(e.reversalOf)) continue;
+    const errs = validateEntry({ date: e.date, description: e.description, lines: e.lines || [] }, { allowFuture: false });
+    const m = /^JE-(\d{4})-(\d{5})$/.exec(e.number || "");
+    if (!m || Number(m[1]) !== e.year || Number(m[2]) !== e.seq || String(e.date).slice(0, 4) !== m[1]) errs.push("رقم القيد لا يطابق سنته وتسلسله.");
+    if (e.date > max) errs.push("تاريخ مستقبلي.");
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(e.id || "")) errs.push("معرّف غير صالح.");
+    const owner = usedNumbers.get(e.number);
+    if (owner && owner !== e.id) errs.push(`الرقم ${e.number} مستخدم لقيد آخر.`);
+    if (errs.length) { errors.push(`${e.number || e.id}: ${errs.join(" ")}`); continue; }
+    usedNumbers.set(e.number, e.id);
     counters[e.year] = Math.max(counters[e.year] || 0, e.seq);
-    if (existing.has(e.id)) continue;
-    const { id, createdAt, ...rest } = e;
-    batch.set(doc(db, "entries", id), { ...rest, createdByName: rest.createdByName || profile.name, imported: true, importedBy: profile.uid, createdAt: serverTimestamp() });
-    added++; if (++n >= 400) await flush();
+    if (!existing.has(e.id)) toWrite.push(e);
   }
-  for (const p of plans) { const { id, ...rest } = p; batch.set(doc(db, "plans", id), rest); if (++n >= 400) await flush(); }
+  for (const p of plans) {
+    if (!/^[a-z_]+_\d{4}_\d{4}_\d{1,2}$/.test(p.id || "") || !Number.isInteger(p.amount) || p.amount < 0) errors.push(`مبلغ مخطط غير صالح: ${p.id}`);
+  }
+  if (errors.length) throw new Error("لم يُستورد شيء. أخطاء في الملف:\n" + errors.slice(0, 10).join("\n"));
+  // العدّادات أولًا حتى لا يتكرر أي رقم لو انقطع الاستيراد في منتصفه
+  let batch = writeBatch(db), n = 0;
+  const flush = async () => { if (n) { await batch.commit(); batch = writeBatch(db); n = 0; } };
   for (const [y, last] of Object.entries(counters)) {
     const ref = doc(db, "counters", String(y));
     const cur = (await getDoc(ref)).data()?.last || 0;
-    if (last > cur) { batch.set(ref, { last }); n++; }
+    if (last > cur) { batch.set(ref, { last, entryId: "" }); n++; }
   }
-  batch.set(doc(collection(db, "activity")), { action: "استيراد بيانات", details: `${added} قيدًا و${plans.length} مبلغًا مخططًا`, uid: profile.uid, name: profile.name, at: serverTimestamp() });
+  await flush();
+  for (const e of toWrite) {
+    batch.set(doc(db, "entries", e.id), {
+      number: e.number, seq: e.seq, year: e.year, date: e.date, period: e.date.slice(0, 7),
+      description: String(e.description).slice(0, 255), reference: String(e.reference || "").slice(0, 100),
+      lines: e.lines.map((l) => ({ a: l.a, d: l.d || 0, c: l.c || 0, vat: l.vat || "", desc: String(l.desc || "").slice(0, 200) })),
+      total: entryTotal(e), createdBy: profile.uid, createdByName: String(e.createdByName || profile.name).slice(0, 80),
+      createdAt: serverTimestamp(), reversalOf: e.reversalOf && !closingIds.has(e.reversalOf) ? e.reversalOf : null,
+      reversedBy: e.reversedBy || null, isClosing: false, imported: true,
+    });
+    if (++n >= 400) await flush();
+  }
+  for (const p of plans) {
+    batch.set(doc(db, "plans", p.id), { kind: p.kind, account: p.account, year: p.year, month: p.month, amount: p.amount, note: String(p.note || "").slice(0, 255) });
+    if (++n >= 400) await flush();
+  }
+  batch.set(doc(collection(db, "activity")), { action: "استيراد بيانات", details: `${toWrite.length} قيدًا و${plans.length} مبلغًا مخططًا`, uid: profile.uid, name: profile.name, at: serverTimestamp() });
   n++;
   await flush();
-  return added;
+  return toWrite.length;
 }

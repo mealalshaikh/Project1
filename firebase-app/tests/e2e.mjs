@@ -1,8 +1,22 @@
 import PW from "/opt/node-tools/node_modules/playwright/index.js"; const { chromium } = PW;
 const BASE = "http://localhost:5050/";
 const OUT = process.env.OUT_DIR || "/tmp/";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const IMPORT_FILE = process.env.IMPORT_FILE || ROOT + "tests/fixtures/import-sample.json";
 const log = (...a) => console.log("•", ...a);
-const errors = [];
+const errors = [], failed = [];
+const expect = (cond, what) => { if (!cond) failed.push(what); console.log(cond ? "  ✓" : "  ✗", what); };
+// تثبيت معرّف المالك كما في النشر الحقيقي: توليد القواعد والحزمة بالمعرّف ثم تحميل القواعد في المحاكي
+async function pinOwner(uid) {
+  execFileSync("node", ["tools/gen-rules.mjs", uid], { cwd: ROOT, stdio: "ignore" });
+  execFileSync("npm", ["run", "-s", "build"], { cwd: ROOT, stdio: "ignore" });
+  const rules = readFileSync(ROOT + "firestore.rules", "utf8");
+  const r = await fetch("http://127.0.0.1:8080/emulator/v1/projects/demo-lucarin:securityRules", { method: "PUT", body: JSON.stringify({ rules: { files: [{ name: "firestore.rules", content: rules }] } }) });
+  if (!r.ok) throw new Error("rules upload " + r.status + " " + (await r.text()));
+}
 const browser = await chromium.launch();
 async function newPage(mobile = false) {
   const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 } });
@@ -41,20 +55,36 @@ await p.waitForSelector("text=تأكيد البريد");
 log("owner registered, verification screen shown");
 await verifyOwner();
 await p.click("[data-auth-act=reload]");
-await p.waitForSelector("text=لوحة المعلومات", { timeout: 15000 });
-log("owner dashboard");
+await p.waitForSelector("text=حسابك جاهز", { timeout: 15000 });
+const uid = (await p.locator(".auth-box .num strong").innerText()).trim();
+expect(/^[A-Za-z0-9]{20,40}$/.test(uid), "owner sees own uid before pinning");
+await pinOwner(uid);
+console.log("bundle has uid:", readFileSync(ROOT + "public/app.js", "utf8").includes(uid), "served:", await p.evaluate(async (u) => (await (await fetch("/app.js", { cache: "no-store" })).text()).includes(u), uid));
+await p.reload();
+await p.waitForSelector(".topbar", { timeout: 15000 }).catch(async (e) => {
+  console.log("PAGE TEXT:", (await p.locator("body").innerText()).slice(0, 600), errors.slice(-5)); throw e;
+});
+log("owner dashboard (pinned)");
+// نقل بيانات النظام القديم أولًا كما سيحدث فعليًا، ثم يستمر الترقيم بعده
+await p.goto(BASE + "#/backup"); await p.waitForSelector('[data-act="import"]');
+await p.setInputFiles('[data-act="import"]', IMPORT_FILE); await p.waitForTimeout(2500);
+const imp1 = await flash(p); log("import:", imp1);
+await p.setInputFiles('[data-act="import"]', IMPORT_FILE); await p.waitForTimeout(2500);
+const imp2 = await flash(p); log("import again:", imp2); expect(/4/.test(imp1) && !/تعذّر/.test(imp1), "old data imported into empty system");
+expect(!/تعذّر/.test(imp2) && /0|لا جديد|لم يُستورد/.test(imp2), "second import of same file adds nothing");
+
 
 await p.goto(BASE + "#/capital"); await p.waitForSelector('form[data-form="capital"]');
-log("capital:", await fill(p, "capital", { amount: "185,000", toAccount: "1110" }));
+expect(/JE-/.test(await fill(p, "capital", { amount: "185,000", toAccount: "1110" })), "capital posted");
 await p.goto(BASE + "#/expenses"); await p.waitForSelector('form[data-form="expense"]');
 log("expense:", await fill(p, "expense", { account: "5203", amount: "1000", vat: "standard_exclusive", paidFrom: "1110", description: "إيجار المستودع" }));
 log("hospitality:", await fill(p, "expense", { account: "5221", amount: "100", vat: "standard_exclusive", paidFrom: "1101", description: "ضيافة" }));
 log("drawings:", await fill(p, "other", { kind: "3500", amount: "300", vat: "none", paidFrom: "1110", description: "وجبات الملاك" }));
-log("advance w/ VAT (should fail):", await fill(p, "other", { kind: "1155", amount: "20000", vat: "standard_exclusive", paidFrom: "1110", description: "عربون المصنع" }));
-log("future date (should fail):", await fill(p, "expense", { date: "2099-01-01", account: "5203", amount: "10", vat: "none", paidFrom: "1110" }));
+expect(!/JE-/.test(await fill(p, "other", { kind: "1155", amount: "20000", vat: "standard_exclusive", paidFrom: "1110", description: "عربون المصنع" })), "supplier advance with VAT rejected");
+expect(!/JE-/.test(await fill(p, "expense", { date: "2099-01-01", account: "5203", amount: "10", vat: "none", paidFrom: "1110" })), "future date rejected");
 await p.goto(BASE + "#/journal"); await p.waitForSelector('form[data-form="revenue"]');
 log("revenue:", await fill(p, "revenue", { account: "4100", amount: "5000", vat: "standard", receivedIn: "1110", description: "مبيعات" }));
-log("unbalanced (should fail):", await fill(p, "journal", { description: "يدوي", acc0: "1101", d0: "50", acc1: "1110", c1: "40" }));
+expect(!/JE-/.test(await fill(p, "journal", { description: "يدوي", acc0: "1101", d0: "50", acc1: "1110", c1: "40" })), "unbalanced entry rejected");
 // double submit: click twice quickly
 const jf = p.locator('form[data-form="journal"]');
 await jf.locator('[name="description"]').fill("تحويل للصندوق");
@@ -63,16 +93,16 @@ await jf.locator('[name="acc1"]').selectOption("1110"); await jf.locator('[name=
 await Promise.all([jf.locator("button[type=submit]").click(), jf.locator("button[type=submit]").click({ force: true }).catch(() => {})]);
 await p.waitForTimeout(1200);
 const dup = await p.locator("td", { hasText: "تحويل للصندوق" }).count();
-log("double-submit rows for same entry:", dup);
+expect(dup === 1, "double submit makes one entry (got " + dup + ")");
 // reverse
 await p.locator('[data-act="reverse"]').first().click(); await p.waitForTimeout(1200);
-log("reverse:", await flash(p));
+expect(/عكس|JE-/.test(await flash(p)), "reversal posted");
 await p.screenshot({ path: OUT + "journal.png", fullPage: true });
 
 for (const slug of ["trial-balance", "balance-sheet", "income-statement", "cash-flows", "equity-changes", "vat-return"]) {
   await p.goto(BASE + `#/report/${slug}?start=2026-01-01&end=2026-12-31`); await p.waitForTimeout(400);
   const txt = await p.locator("main").innerText();
-  log(slug, /غير متوازن|لا تطابق/.test(txt) ? "UNBALANCED!" : "ok");
+  expect(!/غير متوازن|لا تطابق/.test(txt), slug + " balanced");
   if (slug === "vat-return" || slug === "balance-sheet") await p.screenshot({ path: OUT + slug + ".png", fullPage: true });
 }
 const box7 = await p.locator("tr", { hasText: "المشتريات الخاضعة للنسبة الأساسية" }).innerText();
@@ -81,19 +111,14 @@ log("box 7 row:", box7.replace(/\s+/g, " "));
 await p.goto(BASE + "#/budget"); await p.waitForSelector('form[data-form="plan"]');
 log("plan:", await fill(p, "plan", { kind: "expense_budget", account: "5225", amount: "50000", note: "موازنة التسويق" }));
 
-await p.goto(BASE + "#/backup"); await p.waitForSelector('[data-act="import"]');
-await p.setInputFiles('[data-act="import"]', ""+(process.env.IMPORT_FILE||"/tmp/old/lokarin-export.json")+""); await p.waitForTimeout(2500);
-log("import:", await flash(p));
-await p.setInputFiles('[data-act="import"]', ""+(process.env.IMPORT_FILE||"/tmp/old/lokarin-export.json")+""); await p.waitForTimeout(2500);
-log("import again:", await flash(p));
 await p.goto(BASE + "#/report/balance-sheet?end=2026-12-31"); await p.waitForTimeout(500);
-log("balance after import:", /غير متوازن/.test(await p.locator("main").innerText()) ? "UNBALANCED" : "ok");
+expect(!/غير متوازن/.test(await p.locator("main").innerText()), "balance sheet balanced after import");
 const dl = p.waitForEvent("download"); await p.goto(BASE + "#/backup"); await p.click('[data-act="export"]'); log("backup file:", (await dl).suggestedFilename());
 await p.goto(BASE + "#/users"); await p.waitForSelector('form[data-form="user"]');
 const m1 = await fill(p, "user", { name: "عبدالله", email: "aa@test.com", role: "accountant" });
 const m2 = await fill(p, "user", { name: "عبدالعزيز", email: "az@test.com", role: "partner" });
 const pw = (m) => m.match(/المؤقتة: (\S+)/)?.[1];
-log("users created:", !!pw(m1), !!pw(m2));
+expect(!!pw(m1) && !!pw(m2), "partner accounts created with temp passwords");
 await p.goto(BASE + "#/dashboard"); await p.waitForTimeout(500);
 await p.screenshot({ path: OUT + "dashboard.png", fullPage: true });
 await p.click('[data-act="logout"]');
@@ -102,20 +127,22 @@ async function loginAs(page, email, pass, newPass) {
   await page.goto(BASE); await page.waitForSelector("form[data-auth]");
   await page.fill('input[name="email"]', email); await page.fill('input[name="pw"]', pass);
   await page.click("form[data-auth] button");
-  await page.waitForSelector('form[data-form="password"]', { timeout: 15000 });
+  await page.waitForSelector('form[data-form="password"]', { timeout: 15000 }).catch(async (e) => {
+    await page.screenshot({ path: "/tmp/fail-login.png" }); console.log("PAGE TEXT:", (await page.locator("main").innerText().catch(() => "")).slice(0, 800), errors.slice(-5)); throw e;
+  });
   log(email, "forced password change:", await fill(page, "password", { old: pass, new1: newPass, new2: newPass }));
   await page.waitForSelector(".topbar");
 }
 const a = await newPage();
 await loginAs(a, "aa@test.com", pw(m1), "Abdullah12345");
-log("accountant sees users page link:", await a.locator('a[href="#/users"]').count());
+expect((await a.locator('a[href="#/users"]').count()) === 0, "accountant has no users page");
 await a.goto(BASE + "#/expenses"); await a.waitForSelector('form[data-form="expense"]');
-log("accountant expense:", await fill(a, "expense", { account: "5205", amount: "230", vat: "standard_inclusive", paidFrom: "1101", description: "إنترنت" }));
+expect(/JE-/.test(await fill(a, "expense", { account: "5205", amount: "230", vat: "standard_inclusive", paidFrom: "1101", description: "إنترنت" })), "accountant posts expense");
 
 const z = await newPage(true);
 await loginAs(z, "az@test.com", pw(m2), "Abdulaziz12345");
 await z.goto(BASE + "#/journal"); await z.waitForTimeout(500);
-log("partner read-only note:", await z.locator(".read-only-note").count(), "forms:", await z.locator('form[data-form="journal"]').count());
+expect((await z.locator('form[data-form="journal"]').count()) === 0, "partner sees no journal form");
 await z.goto(BASE + "#/requests"); await z.waitForSelector('form[data-form="request"]');
 log("partner request:", await fill(z, "request", { kind: "add", details: "أرجو إضافة فاتورة الشحن 450 ريال" }));
 await z.goto(BASE + "#/dashboard"); await z.waitForTimeout(500);
@@ -124,6 +151,11 @@ await a.goto(BASE + "#/requests"); await a.waitForTimeout(800);
 await a.locator('[data-act="decide"][data-status="done"]').first().click(); await a.waitForTimeout(800);
 log("accountant decided:", await flash(a));
 await a.goto(BASE + "#/activity"); await a.waitForTimeout(500);
-log("activity rows:", await a.locator("tbody tr").count());
-console.log("ERRORS:", errors.filter((e) => !/PERMISSION_DENIED|permission/i.test(e)).slice(0, 10));
+expect((await a.locator("tbody tr").count()) > 5, "activity log has rows");
+const realErrors = errors.filter((e) => !/PERMISSION_DENIED|permission/i.test(e));
+expect(realErrors.length === 0, "no page errors " + JSON.stringify(realErrors.slice(0, 5)));
 await browser.close();
+execFileSync("node", ["tools/gen-rules.mjs", "owner"], { cwd: ROOT, stdio: "ignore" });
+execFileSync("npm", ["run", "-s", "build"], { cwd: ROOT, stdio: "ignore" });
+console.log(failed.length ? "E2E FAILED: " + failed.join(" | ") : "E2E PASSED");
+process.exit(failed.length ? 1 : 0);

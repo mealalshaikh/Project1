@@ -7,6 +7,10 @@ const E = (date, lines, extra = {}) => ({ id: "e" + ++seq, seq, number: "JE-" + 
 const H = (s) => L.parseAmount(s);
 
 test("parseAmount", () => {
+  assert.ok(Number.isNaN(L.parseAmount("1,5")), "1,5 must not become 15");
+  assert.equal(L.parseAmount("1,500.25"), 150025);
+  assert.equal(L.parseAmount("١٬٥٠٠٫٥"), 150050);
+  assert.ok(Number.isNaN(L.parseAmount("12,34")));
   assert.equal(H("1,234.5"), 123450);
   assert.equal(H("١٠٠"), 10000);
   assert.ok(Number.isNaN(H("abc")));

@@ -1,0 +1,180 @@
+{
+ "app": "lucarin-finance",
+ "source": "django",
+ "entries": [
+  {
+   "id": "old-1",
+   "number": "JE-2026-00001",
+   "seq": 1,
+   "year": 2026,
+   "date": "2026-11-01",
+   "period": "2026-11",
+   "description": "إيداع رأس المال",
+   "reference": "",
+   "lines": [
+    {
+     "a": "1110",
+     "d": 18500000,
+     "c": 0,
+     "vat": "",
+     "desc": ""
+    },
+    {
+     "a": "3100",
+     "d": 0,
+     "c": 18500000,
+     "vat": "",
+     "desc": ""
+    }
+   ],
+   "total": 18500000,
+   "createdBy": "",
+   "createdByName": "",
+   "reversalOf": null,
+   "reversedBy": null,
+   "isClosing": false
+  },
+  {
+   "id": "old-2",
+   "number": "JE-2026-00002",
+   "seq": 2,
+   "year": 2026,
+   "date": "2026-11-01",
+   "period": "2026-11",
+   "description": "الإيجار",
+   "reference": "",
+   "lines": [
+    {
+     "a": "5203",
+     "d": 100000,
+     "c": 0,
+     "vat": "standard",
+     "desc": ""
+    },
+    {
+     "a": "1160",
+     "d": 15000,
+     "c": 0,
+     "vat": "standard",
+     "desc": ""
+    },
+    {
+     "a": "1110",
+     "d": 0,
+     "c": 115000,
+     "vat": "",
+     "desc": ""
+    }
+   ],
+   "total": 115000,
+   "createdBy": "",
+   "createdByName": "",
+   "reversalOf": null,
+   "reversedBy": null,
+   "isClosing": false
+  },
+  {
+   "id": "old-3",
+   "number": "JE-2026-00003",
+   "seq": 3,
+   "year": 2026,
+   "date": "2026-11-01",
+   "period": "2026-11",
+   "description": "اشتراكات البرامج والمواقع والدومين",
+   "reference": "",
+   "lines": [
+    {
+     "a": "5210",
+     "d": 20000,
+     "c": 0,
+     "vat": "reverse_charge",
+     "desc": ""
+    },
+    {
+     "a": "1160",
+     "d": 3000,
+     "c": 0,
+     "vat": "",
+     "desc": ""
+    },
+    {
+     "a": "1110",
+     "d": 0,
+     "c": 20000,
+     "vat": "",
+     "desc": ""
+    },
+    {
+     "a": "2120",
+     "d": 0,
+     "c": 3000,
+     "vat": "",
+     "desc": ""
+    }
+   ],
+   "total": 23000,
+   "createdBy": "",
+   "createdByName": "",
+   "reversalOf": null,
+   "reversedBy": "old-4",
+   "isClosing": false
+  },
+  {
+   "id": "old-4",
+   "number": "JE-2026-00004",
+   "seq": 4,
+   "year": 2026,
+   "date": "2026-12-06",
+   "period": "2026-12",
+   "description": "عكس القيد JE-2026-00003: test",
+   "reference": "JE-2026-00003",
+   "lines": [
+    {
+     "a": "5210",
+     "d": 0,
+     "c": 20000,
+     "vat": "reverse_charge",
+     "desc": ""
+    },
+    {
+     "a": "1160",
+     "d": 0,
+     "c": 3000,
+     "vat": "",
+     "desc": ""
+    },
+    {
+     "a": "1110",
+     "d": 20000,
+     "c": 0,
+     "vat": "",
+     "desc": ""
+    },
+    {
+     "a": "2120",
+     "d": 3000,
+     "c": 0,
+     "vat": "",
+     "desc": ""
+    }
+   ],
+   "total": 23000,
+   "createdBy": "",
+   "createdByName": "",
+   "reversalOf": "old-3",
+   "reversedBy": null,
+   "isClosing": false
+  }
+ ],
+ "plans": [
+  {
+   "id": "expense_budget_5225_2026_11",
+   "kind": "expense_budget",
+   "account": "5225",
+   "year": 2026,
+   "month": 11,
+   "amount": 5000000,
+   "note": ""
+  }
+ ]
+}

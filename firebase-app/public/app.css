@@ -33,7 +33,7 @@ a:hover { text-decoration: underline; }
   font-variant-numeric: tabular-nums;
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: right; /* مع اتجاه ltr تصطف الفواصل العشرية */
 }
 
 /* التخطيط */
@@ -145,7 +145,8 @@ label { display: block; font-size: .9rem; margin-bottom: .3rem; }
 /* صفحات العمل والتقارير */
 .muted, .hint { color: var(--muted); font-size: .88rem; }
 .form-grid { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-.two-col { display: grid; gap: 1.25rem; grid-template-columns: 3fr 2fr; align-items: start; }
+.two-col { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+.two-col > * { min-width: 0; }
 .two-col > .card { margin-bottom: 0; }
 .two-col + h2, .grid + .two-col { margin-top: 1.25rem; }
 .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; padding: .9rem 1.25rem; }
@@ -168,7 +169,7 @@ td.neg { color: var(--danger); }
 .progress-row { margin-bottom: .9rem; }
 .bar { height: 10px; background: var(--border); border-radius: 99px; overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--primary); }
-@media (max-width: 980px) { .two-col { grid-template-columns: 1fr; } }
+@media (max-width: 980px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
 @media print { .filters { display: none !important; } .table-wrap { overflow: visible; } }
 
 /* الجوال: القائمة الجانبية تصبح شريطاً علوياً يُفتح بزر "القائمة" (بلا JavaScript) */
@@ -238,8 +239,15 @@ form.decide .btn { padding: .25rem .7rem; font-size: .85rem; }
 .nowrap, td.num { white-space: nowrap; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 760px) {
-  .table-wrap { box-shadow: inset -12px 0 10px -10px rgba(0,0,0,.18); }
+  .table-wrap { box-shadow: inset 12px 0 10px -10px rgba(0,0,0,.18); } /* المحتوى الزائد في جهة اليسار (RTL) */
+  .statement .table-wrap table, .card.statement table, .card.table-wrap.statement table { min-width: 0; }
+  .table-wrap table { min-width: 0; }
+  table.lines { min-width: 520px !important; }
+  td, th { padding-inline: .45rem; }
   table.lines select.form-control { min-width: 11rem; font-size: 16px; }
   input.form-control, select.form-control, textarea.form-control { font-size: 16px; }
 }
 .small { font-size: .85rem; }
+
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+@media print { form[data-form], .read-only-note { display: none !important; } }

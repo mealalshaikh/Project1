@@ -8,7 +8,8 @@
   "scripts": {
     "build": "esbuild src/app.js --bundle --format=esm --minify --target=es2020 --outfile=public/app.js && esbuild src/ledger.js --bundle --format=esm --platform=node --outfile=build/ledger.mjs",
     "test": "npm run build && node --test tests/ledger.test.mjs",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-lucarin \"node --test tests/rules.test.mjs\""
+    "test:rules": "node tools/gen-rules.mjs owner && firebase emulators:exec --only firestore --project demo-lucarin \"node --test tests/rules.test.mjs\"",
+    "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-lucarin \"bash tests/e2e-run.sh\""
   },
   "license": "ISC",
   "dependencies": {
