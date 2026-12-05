@@ -138,7 +138,8 @@ def expenses(request):
             entry = services.record_expense(
                 d["date"], d["account"], d["amount"], paid_from=d["paid_from"].code,
                 vat_inclusive=d["vat"] == "standard_inclusive",
-                vat_category="standard" if d["vat"].startswith("standard") else "",
+                vat_category=("standard" if d["vat"].startswith("standard")
+                              else "" if d["vat"] == "none" else d["vat"]),
                 description=d["description"], reference=d["reference"], user=request.user)
         except ValidationError as exc:
             _fail(request, exc)
@@ -148,7 +149,7 @@ def expenses(request):
 
     period = f.PeriodForm(request.GET or None)
     start, end = period.period()
-    if not request.GET:
+    if not request.GET or "start" not in request.GET:
         start, end = _month_bounds(timezone.localdate())
     granularity = request.GET.get("by", "day")
     granularity = granularity if granularity in ("day", "month") else "day"
@@ -159,7 +160,39 @@ def expenses(request):
     return render(request, "accounting/expenses.html", {
         "active": "expenses", "form": form, "period": period, "start": start, "end": end,
         "rows": rows, "grand_total": sum((r["total"] for r in rows), ZERO), "by": granularity,
+        "other_form": f.OtherPaymentForm(prefix="o"),
     })
+
+
+@require_POST
+def other_payment(request):
+    form = f.OtherPaymentForm(request.POST, prefix="o")
+    if form.is_valid():
+        d = form.cleaned_data
+        amount = services.money(d["amount"])
+        if d["vat"] == "standard_inclusive":
+            net = services.money(amount / (1 + services.VAT_RATE))
+            vat = amount - net
+        elif d["vat"] == "standard_exclusive":
+            net, vat = amount, services.money(amount * services.VAT_RATE)
+        else:
+            net, vat = amount, ZERO
+        cat = "standard" if vat else ""
+        lines = [services.Line(d["kind"], debit=net, vat_category=cat)]
+        if vat:
+            lines.append(services.Line(services.INPUT_VAT, debit=vat, vat_category=cat))
+        lines.append(services.Line(d["paid_from"], credit=net + vat))
+        try:
+            entry = services.create_entry(d["date"], d["description"], lines,
+                                          reference=d["reference"], user=request.user)
+        except ValidationError as exc:
+            _fail(request, exc)
+        else:
+            _saved(request, entry)
+    else:
+        messages.error(request, "تحقق من البيانات: " + "؛ ".join(
+            e for errs in form.errors.values() for e in errs))
+    return redirect("expenses")
 
 
 # --------------------------------------------------------------------- رأس المال

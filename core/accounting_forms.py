@@ -38,6 +38,7 @@ class ExpenseForm(_Base):
     vat = forms.ChoiceField(label="ضريبة القيمة المضافة", choices=[
         ("standard_exclusive", "خاضع 15% والمبلغ قبل الضريبة"),
         ("standard_inclusive", "خاضع 15% والمبلغ شامل الضريبة"),
+        ("reverse_charge", "مورد خارج المملكة (احتساب عكسي)"),
         ("none", "بلا ضريبة (معفى أو خارج النطاق)"),
     ])
     paid_from = AccountChoice(label="دُفع من", queryset=Account.objects.none())
@@ -49,6 +50,36 @@ class ExpenseForm(_Base):
         self.fields["account"].queryset = _accounts(type=AccountType.EXPENSE)
         self.fields["paid_from"].queryset = _accounts(code__in=CASH_CODES + ["2110", "2130"])
         self.fields["paid_from"].initial = Account.objects.filter(code="1101").first()
+
+
+class OtherPaymentForm(_Base):
+    """مدفوعات ليست مصروفاً: مسحوبات الملاك، دفعة مقدمة لمورد، مصروف مدفوع مقدماً."""
+    KINDS = [
+        ("3500", "مسحوبات الملاك (مصروف شخصي للملاك)"),
+        ("1155", "دفعة مقدمة لمورد (قبل استلام البضاعة)"),
+        ("1150", "مصروف مدفوع مقدماً عن فترة قادمة (إيجار مثلاً)"),
+    ]
+    kind = forms.ChoiceField(label="نوع الدفعة", choices=KINDS)
+    amount = _money_field()
+    vat = forms.ChoiceField(label="ضريبة القيمة المضافة", choices=[
+        ("none", "بلا ضريبة"),
+        ("standard_exclusive", "فاتورة ضريبية 15% والمبلغ قبل الضريبة"),
+        ("standard_inclusive", "فاتورة ضريبية 15% والمبلغ شامل الضريبة"),
+    ], help_text="المسحوبات الشخصية بلا ضريبة دائماً.")
+    paid_from = AccountChoice(label="دُفع من", queryset=Account.objects.none())
+    description = forms.CharField(label="البيان", max_length=255)
+    reference = forms.CharField(label="المرجع", required=False, max_length=100)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["paid_from"].queryset = _accounts(code__in=CASH_CODES)
+        self.fields["paid_from"].initial = Account.objects.filter(code="1110").first()
+
+    def clean(self):
+        d = super().clean()
+        if d.get("kind") == "3500" and d.get("vat", "none") != "none":
+            self.add_error("vat", "مسحوبات الملاك لا تحمل ضريبة مدخلات.")
+        return d
 
 
 class RevenueForm(_Base):

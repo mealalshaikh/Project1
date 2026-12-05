@@ -94,3 +94,58 @@ class AccountingFlowTests(TestCase):
         resp = self.client.get(reverse("budget"), {"year": today.year, "month": today.month,
                                                    "kind": "expense_budget"})
         self.assertContains(resp, "500.00")
+
+
+class StartupCostsTests(TestCase):
+    """أنواع مدفوعات شركة ناشئة: مسحوبات الملاك، دفعة مقدمة لمورد، اشتراك أجنبي بالاحتساب العكسي."""
+
+    @classmethod
+    def setUpTestData(cls):
+        null = open("/dev/null", "w")
+        call_command("load_chart", stdout=null)
+        call_command("create_accountant", "mohasib", password="Lokarin-Test-2026", stdout=null)
+
+    def setUp(self):
+        self.client.login(username="mohasib", password="Lokarin-Test-2026")
+        self.today = dt.date.today().isoformat()
+        services.record_capital_contribution(dt.date.today(), "185000")
+
+    def acc(self, code):
+        return Account.objects.get(code=code).pk
+
+    def other(self, kind, amount, vat="none"):
+        return self.client.post(reverse("other_payment"), {
+            "o-date": self.today, "o-kind": kind, "o-amount": amount, "o-vat": vat,
+            "o-paid_from": self.acc("1110"), "o-description": "اختبار"}, follow=True)
+
+    def test_new_accounts_exist(self):
+        for code in ("1155", "5210", "5230", "5231", "5232"):
+            self.assertTrue(Account.objects.filter(code=code, is_postable=True).exists(), code)
+
+    def test_owner_drawings_do_not_hit_profit(self):
+        self.assertContains(self.other("3500", "300"), "حُفظ ورُحّل القيد")
+        self.assertEqual(services.account_balance("3500"), Decimal("-300.00"))
+        resp = self.client.get(reverse("report", args=["income-statement"]))
+        self.assertNotContains(resp, "جاري الشركاء")
+
+    def test_owner_drawings_reject_vat(self):
+        self.assertContains(self.other("3500", "300", "standard_exclusive"), "لا تحمل ضريبة")
+        self.assertEqual(JournalEntry.objects.count(), 1)
+
+    def test_supplier_advance_is_asset_with_input_vat(self):
+        self.other("1155", "20000", "standard_exclusive")
+        self.assertEqual(services.account_balance("1155"), Decimal("20000.00"))
+        self.assertEqual(services.account_balance("1160"), Decimal("3000.00"))
+        self.assertNotContains(self.client.get(reverse("report", args=["balance-sheet"])), "✗")
+
+    def test_reverse_charge_subscription(self):
+        resp = self.client.post(reverse("expenses"), {
+            "date": self.today, "account": self.acc("5210"), "amount": "100",
+            "vat": "reverse_charge", "paid_from": self.acc("1110")}, follow=True)
+        self.assertContains(resp, "حُفظ ورُحّل القيد")
+        self.assertEqual(services.account_balance("1110"), Decimal("184900.00"))
+        self.assertEqual(services.account_balance("1160"), Decimal("15.00"))
+        self.assertEqual(services.account_balance("2120"), Decimal("15.00"))
+        resp = self.client.get(reverse("report", args=["vat-return"]))
+        self.assertNotContains(resp, "تنبيه")
+        self.assertContains(resp, "9. ")
