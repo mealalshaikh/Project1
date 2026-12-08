@@ -124,6 +124,23 @@ for (const slug of ["trial-balance", "balance-sheet", "income-statement", "cash-
 const box7 = await p.locator("tr", { hasText: "المشتريات الخاضعة للنسبة الأساسية" }).innerText();
 log("box 7 row:", box7.replace(/\s+/g, " "));
 
+// المساعد المحاسبي: سؤال، اقتراح يفتح النموذج مملوءًا، وتلميح داخل نموذج المصروف
+await p.goto(BASE + "#/assistant?" + new URLSearchParams({ q: "ما الفرق بين الأصول المتداولة وغير المتداولة؟" })); await p.waitForSelector(".answer");
+expect((await p.locator(".answer h3").first().innerText()).includes("متداول"), "assistant answers an accounting question");
+await p.goto(BASE + "#/assistant"); await p.waitForSelector('form[data-form="ask"]');
+await p.fill('form[data-form="ask"] [name="q"]', "غداء الشركاء في مطعم"); await p.fill('form[data-form="ask"] [name="amount"]', "240");
+await p.click('form[data-form="ask"] button'); await p.waitForSelector(".suggestion");
+expect((await p.locator(".sugg-account").innerText()).includes("3500"), "assistant suggests drawings 3500 for owners' lunch");
+await p.click('.suggestion .quick a.btn:not(.btn-light)'); await p.waitForSelector('form[data-form="other"]');
+const of = p.locator('form[data-form="other"]');
+expect(await of.locator('[name="kind"]').inputValue() === "3500" && await of.locator('[name="amount"]').inputValue() === "240.00", "suggestion pre-fills the payment form");
+expect(/JE-/.test(await (async () => { await of.locator("button[type=submit]").click(); await p.waitForTimeout(700); return flash(p); })()), "pre-filled drawings saved after review");
+const ef = p.locator('form[data-form="expense"]');
+await ef.locator('[name="description"]').fill("بنزين السيارة"); await p.waitForSelector('[data-hint]:not([hidden])');
+expect((await ef.locator("[data-hint]").innerText()).includes("5224"), "expense form hint suggests fuel 5224");
+await ef.locator('[data-act="use-hint"]').click();
+expect(await ef.locator('[name="account"]').inputValue() === "5224", "use-hint selects the suggested account");
+await ef.locator('[name="description"]').fill("");
 await p.goto(BASE + "#/budget"); await p.waitForSelector('form[data-form="plan"]');
 log("plan:", await fill(p, "plan", { kind: "expense_budget", account: "5225", amount: "50000", note: "موازنة التسويق" }));
 
@@ -172,6 +189,9 @@ const z = await newPage(true);
 await loginAs(z, "az@test.com", pw(m2), "Abdulaziz12345");
 await z.goto(BASE + "#/journal"); await z.waitForTimeout(500);
 expect((await z.locator('form[data-form="journal"]').count()) === 0, "partner sees no journal form");
+await z.goto(BASE + "#/assistant?" + new URLSearchParams({ q: "إعلان سناب شات", amount: "3000" })); await z.waitForSelector(".suggestion");
+await z.click('.suggestion .quick a.btn:not(.btn-light)'); await z.waitForSelector('form[data-form="request"]');
+expect((await z.locator('form[data-form="request"] [name="details"]').inputValue()).includes("5225"), "partner turns a suggestion into a request for the accountant");
 await z.goto(BASE + "#/requests"); await z.waitForSelector('form[data-form="request"]');
 log("partner request:", await fill(z, "request", { kind: "add", details: "أرجو إضافة فاتورة الشحن 450 ريال" }));
 await z.goto(BASE + "#/dashboard"); await z.waitForTimeout(500);

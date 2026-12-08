@@ -1,6 +1,7 @@
 // واجهة النظام المالي لشركة لوكارين (صفحة واحدة على Firebase Hosting).
 import * as db from "./db.js";
 import * as L from "./ledger.js";
+import * as A from "./assistant.js";
 
 const S = { profile: null, entries: [], plans: [], requests: [], activity: [], users: [], ready: { entries: false } };
 let unsubs = [];
@@ -38,7 +39,7 @@ const friendly = (e) => {
 
 // ------------------------------------------------------------------ القائمة
 const NAV = [
-  ["الرئيسية", [["dashboard", "لوحة المعلومات", "▦"], ["requests", "طلبات الإضافة والتعديل", "✉"], ["activity", "سجل التعديلات", "⟲"], ["users", "حسابات الشركاء", "👤", "owner"], ["backup", "النسخ الاحتياطي والاستيراد", "⛁", "owner"]]],
+  ["الرئيسية", [["dashboard", "لوحة المعلومات", "▦"], ["assistant", "المساعد المحاسبي", "✦"], ["requests", "طلبات الإضافة والتعديل", "✉"], ["activity", "سجل التعديلات", "⟲"], ["users", "حسابات الشركاء", "👤", "owner"], ["backup", "النسخ الاحتياطي والاستيراد", "⛁", "owner"]]],
   ["العمليات اليومية", [["journal", "القيود اليومية", "✎"], ["expenses", "المصروفات اليومية والشهرية", "⇣"]]],
   ["رأس المال والتخطيط", [["capital", "رأس المال وحقوق الملكية", "◆"], ["savings", "المبالغ المدخرة", "◎"], ["budget", "الموازنة المخططة", "▤"]]],
   ["الحسابات والقوائم", [["accounts", "دليل الحسابات", "☰"], ["report/trial-balance", "ميزان المراجعة", "⚖"], ["report/balance-sheet", "قائمة المركز المالي", "①"], ["report/income-statement", "قائمة الدخل", "②"], ["report/cash-flows", "قائمة التدفقات النقدية", "③"], ["report/equity-changes", "قائمة التغيرات في حقوق الملكية", "④"], ["report/vat-return", "إقرار ضريبة القيمة المضافة", "%"]]],
@@ -67,7 +68,7 @@ const readOnlyNote = () => `<div class="card read-only-note"><p class="muted">أ
 // ------------------------------------------------------------------ عناصر النماذج
 const field = (label, input, help = "") => `<div class="field"><label>${label}${input}</label>${help ? `<small class="muted">${help}</small>` : ""}</div>`;
 const dateInput = (name = "date", value = L.today()) => `<input type="date" name="${name}" value="${value}" required class="form-control">`;
-const amountInput = (name = "amount", label = "المبلغ (ر.س)") => field(label, `<input name="${name}" inputmode="decimal" required class="form-control num" placeholder="0.00" autocomplete="off">`);
+const amountInput = (name = "amount", label = "المبلغ (ر.س)", value = "") => field(label, `<input name="${name}" inputmode="decimal" required class="form-control num" placeholder="0.00" autocomplete="off" value="${esc(value)}">`);
 const textInput = (name, label, required = false, value = "") => field(label, `<input name="${name}" maxlength="255" ${required ? "required" : ""} value="${esc(value)}" class="form-control">`);
 const select = (name, options, selected = "") => `<select name="${name}" class="form-control">${options.map(([v, t]) => `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
 const accountOptions = (pred) => L.postable().filter(pred).map((a) => [a.code, `${a.code} - ${a.name}`]);
@@ -144,16 +145,19 @@ const PAGES = {
     const rows = L.expenseSummary(S.entries, start, end, by);
     const grand = rows.reduce((s, r) => s + r.total, 0);
     const vatOpts = [["standard_exclusive", "خاضع 15% والمبلغ قبل الضريبة"], ["standard_inclusive", "خاضع 15% والمبلغ شامل الضريبة"], ["reverse_charge", "مورد خارج المملكة (احتساب عكسي)"], ["none", "بلا ضريبة (معفى أو خارج النطاق)"]];
+    // تعبئة مسبقة من المساعد المحاسبي (form=other لنموذج «مدفوعات ليست مصروفًا»)
     const pre = Object.fromEntries(q);
+    const pe = pre.form === "other" ? {} : pre, po = pre.form === "other" ? pre : {};
     const expense = form("expense", "تسجيل مصروف",
-      field("التاريخ", dateInput()) + field("بند المصروف", select("account", accountOptions((a) => a.type === "expense"), pre.account || ""))
-      + amountInput() + field("ضريبة القيمة المضافة", select("vat", vatOpts, pre.vat || "standard_exclusive"), "ضريبة الضيافة والوقود لا تُسترد وتُضاف للمصروف تلقائيًا.")
-      + field("دُفع من", select("paidFrom", [...CASH_OPTS(), ...accountOptions((a) => ["2110", "2130"].includes(a.code))], "1101"))
-      + textInput("description", "البيان") + textInput("reference", "رقم الفاتورة/السند"), "حفظ المصروف");
+      field("التاريخ", dateInput()) + field("بند المصروف", select("account", accountOptions((a) => a.type === "expense"), pe.account || ""))
+      + amountInput("amount", "المبلغ (ر.س)", pe.amount || "") + field("ضريبة القيمة المضافة", select("vat", vatOpts, pe.vat || "standard_exclusive"), "ضريبة الضيافة والوقود لا تُسترد وتُضاف للمصروف تلقائيًا.")
+      + field("دُفع من", select("paidFrom", [...CASH_OPTS(), ...accountOptions((a) => ["2110", "2130"].includes(a.code))], pe.paidFrom || "1101"))
+      + textInput("description", "البيان", false, pe.description || "") + textInput("reference", "رقم الفاتورة/السند"), "حفظ المصروف",
+      `<p class="hint">مو متأكد وين يروح البند؟ اكتب البيان والمساعد يقترح الحساب، أو <a href="#/assistant">اسأل المساعد</a>.</p><div class="assist-hint" data-hint hidden></div>`);
     const other = form("other", "مدفوعات ليست مصروفًا",
-      field("التاريخ", dateInput()) + field("نوع الدفعة", select("kind", [["3500", "مسحوبات الملاك (مصروف شخصي للملاك)"], ["1155", "دفعة مقدمة لمورد (عربون قبل استلام البضاعة)"], ["1150", "مصروف مدفوع مقدمًا عن فترة قادمة (إيجار مثلًا)"], ["2160", "سداد الزكاة المستحقة للهيئة"], ["2125", "سداد ضريبة القيمة المضافة المستحقة للهيئة"]]))
-      + amountInput() + field("ضريبة القيمة المضافة", select("vat", [["none", "بلا ضريبة"], ["standard_exclusive", "فاتورة ضريبية 15% والمبلغ قبل الضريبة"], ["standard_inclusive", "فاتورة ضريبية 15% والمبلغ شامل الضريبة"]]), "المسحوبات الشخصية وعربون المورد الخارجي بلا ضريبة.")
-      + field("دُفع من", select("paidFrom", CASH_OPTS(), "1110")) + textInput("description", "البيان", true) + textInput("reference", "المرجع"), "حفظ الدفعة",
+      field("التاريخ", dateInput()) + field("نوع الدفعة", select("kind", [["3500", "مسحوبات الملاك (مصروف شخصي للملاك)"], ["1155", "دفعة مقدمة لمورد (عربون قبل استلام البضاعة)"], ["1150", "مصروف مدفوع مقدمًا عن فترة قادمة (إيجار مثلًا)"], ["2160", "سداد الزكاة المستحقة للهيئة"], ["2125", "سداد ضريبة القيمة المضافة المستحقة للهيئة"]], po.kind || "3500"))
+      + amountInput("amount", "المبلغ (ر.س)", po.amount || "") + field("ضريبة القيمة المضافة", select("vat", [["none", "بلا ضريبة"], ["standard_exclusive", "فاتورة ضريبية 15% والمبلغ قبل الضريبة"], ["standard_inclusive", "فاتورة ضريبية 15% والمبلغ شامل الضريبة"]], po.vat || "none"), "المسحوبات الشخصية وعربون المورد الخارجي بلا ضريبة.")
+      + field("دُفع من", select("paidFrom", CASH_OPTS(), po.paidFrom || "1110")) + textInput("description", "البيان", true, po.description || "") + textInput("reference", "المرجع"), "حفظ الدفعة",
       `<p class="hint">الإيجار المدفوع مقدمًا: سجّل كل شهر مصروف الإيجار من حساب «مصروفات مدفوعة مقدمًا» (1150) بقيد يومية حتى يظهر الربح صحيحًا.</p>`);
     const table = rows.map((r) => `<tr class="subtotal"><td>${r.period}</td><td class="num">${L.fmt(r.total)}</td></tr>` + r.items.map((i) => `<tr><td class="indent"><a href="#/account/${i.code}">${esc(i.name)}</a></td><td class="num">${L.fmt(i.amount)}</td></tr>`).join("")).join("");
     return `<h1>⇣ المصروفات اليومية والشهرية</h1><p class="subtitle">تسجيل المصروفات مع ضريبة المدخلات 15%، وتجميعها يوميًا أو شهريًا حسب البند.</p>
@@ -230,14 +234,53 @@ const PAGES = {
     return head + REPORTS[slug](start, end);
   },
 
+  assistant() {
+    const { q } = params();
+    const text = (q.get("q") || "").trim().slice(0, 300), amt = (q.get("amount") || "").trim().slice(0, 20);
+    const amount = amt ? L.parseAmount(amt) : null;
+    const ex = A.EXAMPLES.map(([t, a]) => `<a class="chip" href="#/assistant?${new URLSearchParams(a ? { q: t, amount: a } : { q: t })}">${esc(t)}${a ? ` · ${esc(a)}` : ""}</a>`).join("");
+    const head = `<h1>✦ المساعد المحاسبي</h1><p class="subtitle">اكتب البند كما تقوله عادة (مثل «غداء الشركاء 240» أو «إيجار المستودع سنة»)، والمساعد يقول لك وين يروح ولماذا، ويقترح القيد. أو اسأله سؤالًا محاسبيًا.</p>
+      <form class="card ask-form no-print" data-form="ask" novalidate><div class="ask-row">
+        <div class="field grow"><label>البند أو السؤال<input name="q" maxlength="300" class="form-control" value="${esc(text)}" placeholder="مثال: دفعة 50% من طلبية المنتجات للمصنع"></label></div>
+        <div class="field amount"><label>المبلغ (اختياري)<input name="amount" inputmode="decimal" class="form-control num" value="${esc(amt)}" placeholder="ر.س"></label></div>
+        <button class="btn" type="submit">اسأل المساعد</button></div><div class="chips">${ex}</div></form>`;
+    if (!text) {
+      const flags = A.reviewEntries(S.entries);
+      const rows = flags.map((f) => `<tr${f.serious ? ' class="row-warn"' : ""}><td class="nowrap">${esc(f.entry.number)}<br><small class="muted">${esc(f.entry.date)}</small></td><td>${esc(f.entry.description)}</td><td><span class="code">${esc(f.posted)}</span> ${esc(f.postedName)}</td>
+        <td><a href="#/assistant?${new URLSearchParams({ q: f.entry.description })}"><span class="code">${esc(f.suggestion.code)}</span> ${esc(f.suggestion.name)}</a><br><small class="muted">${esc(f.suggestion.category)}</small></td></tr>`).join("");
+      return head + `<h2>مراجعة القيود المسجّلة</h2><p class="subtitle">المساعد يقرأ بيان آخر القيود وينبّه إن بدا له أن بندًا سُجّل في حساب غير المعتاد.</p>
+        ${rows ? `<div class="card table-wrap"><table><thead><tr><th>القيد</th><th>البيان</th><th>سُجّل في</th><th>المساعد يقترح</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="muted small">للتصحيح: يعكس المحاسب القيد من «القيود اليومية» ويسجّله في الحساب الصحيح${canEdit() ? "" : "، أو أرسل له طلب تعديل"}.</p>` : `<div class="card"><p class="muted">لا ملاحظات على القيود المسجّلة حتى الآن.</p></div>`}`;
+    }
+    if (Number.isNaN(amount)) return head + `<div class="card"><p>المبلغ غير صحيح. اكتبه مثل 1500 أو 1,500.50.</p></div>`;
+    const { answers, suggestion: s, isQuestion } = A.ask(text, amount);
+    const ans = answers.map((a) => `<div class="card answer"><h3>${esc(a.q)}</h3><p>${esc(a.a)}</p>${a.ref ? `<p class="muted small">المرجع: ${esc(a.ref)}</p>` : ""}</div>`).join("");
+    let card = "";
+    if (s) {
+      const [url, label] = assistantAction(s, amt);
+      const lines = s.lines.map((l) => `<tr><td><span class="code">${esc(l.code)}</span> ${esc(l.name)}${l.note ? `<br><small class="muted">${esc(l.note)}</small>` : ""}</td><td class="num">${l.side === "d" ? (l.amount === null ? "✓" : L.fmt(l.amount)) : ""}</td><td class="num">${l.side === "c" ? (l.amount === null ? "✓" : L.fmt(l.amount)) : ""}</td></tr>`).join("");
+      card = `<div class="card suggestion conf-${s.confidence}"><div class="sugg-head"><div><div class="muted small">${s.secondary ? "وإن كنت تقصد تسجيل عملية، فهذا اقتراحي:" : "الاقتراح"}</div>
+        <div class="sugg-account"><span class="code">${esc(s.code)}</span> ${esc(s.name)}</div></div><span class="badge badge-${s.confidence}">${s.confidenceLabel}</span></div>
+        <div class="sugg-tags"><span class="tag">${esc(s.category)}</span><span class="tag tag-light">يظهر في: ${esc(s.statement)}</span>${s.ref ? `<span class="tag tag-light">${esc(s.ref)}</span>` : ""}</div>
+        <p class="why">${esc(s.why)}</p><h3>القيد المقترح</h3>
+        <div class="table-wrap"><table class="entry"><thead><tr><th>الحساب</th><th class="num">مدين</th><th class="num">دائن</th></tr></thead><tbody>${lines}</tbody></table></div>
+        ${s.notes.length ? `<ul class="notes">${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+        ${s.alternatives.length ? `<p class="muted small">احتمالات أخرى: ${s.alternatives.map((a) => `<a href="#/account/${esc(a.code)}">${esc(a.code)} ${esc(a.name)}</a> (${esc(a.category)})`).join("، ")}</p>` : ""}
+        <div class="quick no-print"><a class="btn" href="${url}">${label}</a><a class="btn btn-light" href="#/account/${esc(s.code)}">حركة الحساب ${esc(s.code)}</a></div>
+        <p class="muted small">الاقتراح للمساعدة، والقرار النهائي للمحاسب. المساعد لا يسجّل شيئًا بنفسه.</p></div>`;
+    }
+    const none = !s && !answers.length ? `<div class="card"><p>لم أفهم المقصود بعد. جرّب وصفًا أوضح للبند (ماذا اشتُري، ولمن، وهل دُفع أم لا)، أو اختر أحد الأمثلة بالأعلى.</p></div>` : "";
+    return head + (isQuestion ? ans + card : card + ans) + none;
+  },
+
   requests() {
     const { q } = params();
     const entry = S.entries.find((e) => e.id === q.get("entry"));
     const f = `<form class="card" data-form="request" novalidate><h2>طلب جديد للمحاسب</h2><div class="form-grid">
-      ${field("نوع الطلب", select("kind", [["add", "إضافة"], ["edit", "تعديل قيد"], ["other", "أخرى"]], entry ? "edit" : "add"))}
+      ${field("نوع الطلب", select("kind", [["add", "إضافة"], ["edit", "تعديل قيد"], ["other", "أخرى"]], entry ? "edit" : q.get("kind") || "add"))}
       ${field("القيد المطلوب تعديله", select("entryId", [["", "لا يوجد"], ...recent(200).map((e) => [e.id, `${e.number} - ${e.description.slice(0, 40)}`])], entry?.id || ""))}
-      ${amountInput("amount", "المبلغ (ر.س) إن وجد").replace("required", "")}
-      ${field("تفاصيل الطلب", `<textarea name="details" required maxlength="2000" rows="3" class="form-control"></textarea>`)}</div><button class="btn">إرسال الطلب</button></form>`;
+      ${amountInput("amount", "المبلغ (ر.س) إن وجد", q.get("amount") || "").replace("required", "")}
+      ${field("تفاصيل الطلب", `<textarea name="details" required maxlength="2000" rows="3" class="form-control">${esc(q.get("details") || "")}</textarea>`)}</div><button class="btn">إرسال الطلب</button></form>`;
     const status = { pending: ["pill-wait", "بانتظار المحاسب"], done: ["pill-ok", "تم التنفيذ"], rejected: ["pill-no", "مرفوض"] };
     const rows = S.requests.map((r) => `<tr><td class="nowrap">${fmtTime(r.createdAt)}</td><td>${esc(r.name)}</td><td>${{ add: "إضافة", edit: "تعديل قيد", other: "أخرى" }[r.kind] || ""}${r.entryNumber ? `<br><small>${esc(r.entryNumber)}</small>` : ""}</td><td>${esc(r.details)}${r.amount ? `<br>${money(r.amount)}` : ""}</td>
       <td><span class="pill ${status[r.status][0]}">${status[r.status][1]}</span>${r.note ? `<br><small>${esc(r.note)}</small>` : ""}${r.decidedByName ? `<br><small class="muted">${esc(r.decidedByName)}</small>` : ""}</td>
@@ -390,7 +433,32 @@ async function postEntry(f, data, description) {
   f.reset(); f.dataset.id = db.newId();
   f.querySelectorAll('input[type="date"]').forEach((i) => (i.value = L.today()));
 }
+// زر الاقتراح: المحاسب يفتح النموذج المناسب مملوءًا ليراجعه ويحفظه، والشريك يرسله طلبًا للمحاسب
+function assistantAction(s, amt) {
+  const amount = s.amount ? L.fmt(s.amount).replace(/,/g, "") : "";
+  if (!canEdit()) return [`#/requests?${new URLSearchParams({ kind: "add", amount, details: `${s.text}\nاقتراح المساعد: ${s.code} ${s.name} (${s.category}).` })}`, "أرسل طلبًا للمحاسب"];
+  if (s.action === "expense") return [`#/expenses?${new URLSearchParams({ account: s.code, amount, description: s.text, vat: ["standard_inclusive", "reverse_charge"].includes(s.vat) ? s.vat : "none", paidFrom: s.paidFrom })}`, "افتح نموذج المصروف مملوءًا"];
+  if (s.action === "other_payment" && A.OTHER_PAYMENT_KINDS.has(s.code)) return [`#/expenses?${new URLSearchParams({ form: "other", kind: s.code, amount, description: s.text, vat: s.vat === "standard_inclusive" ? "standard_inclusive" : "none", paidFrom: ["1101", "1102", "1110"].includes(s.paidFrom) ? s.paidFrom : "1110" })}`, "افتح نموذج الدفعة مملوءًا"];
+  return ["#/journal", "سجّله من القيود اليومية"];
+}
+// تلميح المساعد داخل نموذج المصروف أثناء كتابة البيان
+let hintTimer = null;
+function expenseHint(f) {
+  const box = f.querySelector("[data-hint]");
+  if (!box) return;
+  const amt = L.parseAmount(f.elements.amount.value || "");
+  const s = A.classify(f.elements.description.value.trim().length >= 3 ? f.elements.description.value : "", Number.isNaN(amt) ? null : amt);
+  if (!s || s.confidence === "low") { box.hidden = true; box.innerHTML = ""; return; }
+  let act;
+  if (s.isExpense) act = f.elements.account.value === s.code ? `<div class="small">✓ هذا هو الحساب المختار.</div>` : `<button type="button" class="btn btn-light btn-sm" data-act="use-hint" data-code="${esc(s.code)}" data-vat="${esc(s.vat)}">استخدم هذا الحساب</button>`;
+  else if (A.OTHER_PAYMENT_KINDS.has(s.code)) act = `<div class="small">هذا ليس مصروفًا، سجّله من نموذج «مدفوعات ليست مصروفًا».</div><button type="button" class="btn btn-light btn-sm" data-act="hint-other" data-kind="${esc(s.code)}">انقله لنموذج الدفعة</button>`;
+  else act = `<div class="small">هذا ليس مصروفًا تشغيليًا؛ يُسجَّل من «القيود اليومية».</div>`;
+  box.innerHTML = `<div><strong>✦ المساعد يقترح: </strong>${esc(s.code)} ${esc(s.name)} (${esc(s.category)}، ${s.confidenceLabel})</div><div class="small">${esc(s.why)}</div>${act}`;
+  box.hidden = false;
+}
+
 const HANDLERS = {
+  ask(f) { const p = new URLSearchParams(); p.set("q", f.elements.q.value.trim()); if (f.elements.amount.value.trim()) p.set("amount", f.elements.amount.value.trim()); location.hash = `#/assistant?${p}`; },
   async journal(f) {
     const lines = [];
     for (let i = 0; f.elements["acc" + i]; i++) {
@@ -472,7 +540,11 @@ app.addEventListener("change", (ev) => {
 let idleTimer;
 const resetIdle = () => { clearTimeout(idleTimer); if (S.profile) idleTimer = setTimeout(() => db.logout(), 30 * 60 * 1000); };
 ["click", "keydown", "touchstart"].forEach((t) => window.addEventListener(t, resetIdle, { passive: true }));
-app.addEventListener("input", (ev) => { if (ev.target.closest('form[data-form="journal"]')) updateJournalTotals(); });
+app.addEventListener("input", (ev) => {
+  if (ev.target.closest('form[data-form="journal"]')) updateJournalTotals();
+  const ef = ev.target.closest('form[data-form="expense"]');
+  if (ef && ["description", "amount"].includes(ev.target.name)) { clearTimeout(hintTimer); hintTimer = setTimeout(() => expenseHint(ef), 350); }
+});
 app.addEventListener("keydown", (ev) => { if (ev.target.matches(".nav-button") && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); document.getElementById("nav-toggle").click(); } });
 app.addEventListener("click", async (ev) => {
   const t = ev.target.closest("[data-act]");
@@ -480,6 +552,21 @@ app.addEventListener("click", async (ev) => {
   const act = t.dataset.act;
   try {
     if (act === "logout") { await db.logout(); }
+    else if (act === "use-hint") {
+      const f = t.closest('form[data-form="expense"]');
+      f.elements.account.value = t.dataset.code;
+      f.elements.vat.value = L.NO_VAT.has(t.dataset.code) ? "none" : t.dataset.vat === "reverse_charge" ? "reverse_charge" : f.elements.vat.value;
+      expenseHint(f);
+    }
+    else if (act === "hint-other") {
+      const ef = t.closest('form[data-form="expense"]'), of = app.querySelector('form[data-form="other"]');
+      if (of) {
+        of.elements.kind.value = t.dataset.kind;
+        if (ef.elements.amount.value) of.elements.amount.value = ef.elements.amount.value;
+        if (ef.elements.description.value) of.elements.description.value = ef.elements.description.value;
+        of.scrollIntoView({ behavior: "smooth" });
+      }
+    }
     else if (act === "print") { window.print(); }
     else if (act === "addline") {
       const tb = t.closest("form").querySelector("tbody"); const i = tb.rows.length;

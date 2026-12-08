@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "node tools/build.mjs",
-    "test": "npm run build && node --test tests/ledger.test.mjs",
+    "test": "npm run build && node --test tests/ledger.test.mjs tests/assistant.test.mjs",
     "test:rules": "node tools/gen-rules.mjs --test owner build/test 1000 && firebase emulators:exec --only firestore --project demo-lucarin \"node --test tests/rules.test.mjs\"",
     "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-lucarin \"bash tests/e2e-run.sh\"",
     "check-deploy": "node tools/check-deploy.mjs"

@@ -9,5 +9,7 @@ const ownerFile = arg("--owner", ROOT + "src/owner.js");
 const outfile = arg("--out", ROOT + "public/app.js");
 const ownerPlugin = { name: "owner", setup(b) { b.onResolve({ filter: /^\.\/owner\.js$/ }, () => ({ path: ownerFile })); } };
 await build({ entryPoints: [ROOT + "src/app.js"], bundle: true, minify: true, format: "esm", target: "es2020", outfile, plugins: [ownerPlugin], logLevel: "warning" });
-if (!process.argv.includes("--out")) await build({ entryPoints: [ROOT + "src/ledger.js"], bundle: true, format: "esm", platform: "node", outfile: ROOT + "build/ledger.mjs", logLevel: "warning" });
+if (!process.argv.includes("--out")) {
+  for (const m of ["ledger", "assistant"]) await build({ entryPoints: [ROOT + `src/${m}.js`], bundle: true, format: "esm", platform: "node", outfile: ROOT + `build/${m}.mjs`, logLevel: "warning" });
+}
 console.log("built", outfile, "owner from", ownerFile);
