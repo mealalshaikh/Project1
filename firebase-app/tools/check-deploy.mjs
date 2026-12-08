@@ -1,7 +1,8 @@
 // فحص قبل النشر (يُشغَّل تلقائيًا من firebase.json): يمنع نشر قواعد أو تطبيق بمالك تجريبي أو بلا مالك،
 // أو قواعد لا تطابق التطبيق المبني.
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url)); // يعمل على ويندوز أيضًا
 const rules = readFileSync(ROOT + "firestore.rules", "utf8");
 const app = readFileSync(ROOT + "public/app.js", "utf8");
 const m = /request\.auth\.uid == '([^']*)'/.exec(rules);

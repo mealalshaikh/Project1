@@ -2,9 +2,10 @@
 //   node tools/gen-rules.mjs <OWNER_UID>          للنشر: يكتب firestore.rules و src/owner.js (المعرّف 28 خانة من شاشة «حسابك جاهز»)
 //   node tools/gen-rules.mjs --reset              يعيد الملفين لحالة «لا مالك» (آمنة)
 //   node tools/gen-rules.mjs --test <uid> <dir> [pinTime]   للاختبارات فقط: يكتب <dir>/firestore.rules و <dir>/owner.js ولا يلمس ملفات النشر
+import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url)); // يعمل على ويندوز أيضًا
 const a = process.argv.slice(2);
 let uid, outDir, pinTime, mode;
 if (a[0] === "--test") { mode = "test"; uid = a[1]; outDir = resolve(a[2] || "build/test"); pinTime = Number(a[3] || 0); }
